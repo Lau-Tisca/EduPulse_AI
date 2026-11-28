@@ -12,9 +12,10 @@ class RetrievalPostPropertiesTest {
 
     @Test
     void keepsValidValuesIncludingZeroThresholdThatDisablesTheGate() {
-        RetrievalPostProperties properties = new RetrievalPostProperties(rerank(20, 5, 1500), 3000, 0.0, null);
+        RetrievalPostProperties properties = new RetrievalPostProperties(rerank(20, 5, 1500), 3000, 0.0, 0.0, null);
 
         assertThat(properties.similarityThreshold()).isZero();
+        assertThat(properties.rerankScoreThreshold()).isZero();
         assertThat(properties.tokenBudget()).isEqualTo(3000);
         assertThat(properties.rerank().topN()).isEqualTo(20);
         assertThat(properties.rerank().topK()).isEqualTo(5);
@@ -25,13 +26,21 @@ class RetrievalPostPropertiesTest {
 
     @Test
     void replacesOutOfRangeValuesWithDefaults() {
-        RetrievalPostProperties properties = new RetrievalPostProperties(rerank(-1, 0, 0), -5, 33, null);
+        RetrievalPostProperties properties = new RetrievalPostProperties(rerank(-1, 0, 0), -5, 33, -0.2, null);
 
         assertThat(properties.similarityThreshold()).isEqualTo(RetrievalPostProperties.DEFAULT_SIMILARITY_THRESHOLD);
+        assertThat(properties.rerankScoreThreshold())
+                .isEqualTo(RetrievalPostProperties.DEFAULT_RERANK_SCORE_THRESHOLD);
         assertThat(properties.tokenBudget()).isEqualTo(RetrievalPostProperties.DEFAULT_TOKEN_BUDGET);
         assertThat(properties.rerank().topN()).isEqualTo(20);
         assertThat(properties.rerank().topK()).isEqualTo(5);
         assertThat(properties.rerank().timeoutMs()).isEqualTo(3000);
+    }
+
+    @Test
+    void replacesNaNRerankScoreThresholdWithDefault() {
+        assertThat(new RetrievalPostProperties(null, 2500, 0.65, Double.NaN, null).rerankScoreThreshold())
+                .isEqualTo(0.30);
     }
 
     @Test
@@ -42,7 +51,7 @@ class RetrievalPostPropertiesTest {
     @Test
     void neverPrintsTheApiKey() {
         assertThat(rerank(20, 5, 3000).toString()).doesNotContain("=key").contains("cohereApiKey=***");
-        assertThat(new RetrievalPostProperties(null, 2500, 0.65, null).rerank().toString())
+        assertThat(new RetrievalPostProperties(null, 2500, 0.65, 0.30, null).rerank().toString())
                 .contains("cohereApiKey=<empty>");
     }
 }

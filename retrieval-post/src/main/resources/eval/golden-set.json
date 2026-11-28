@@ -1,15 +1,623 @@
-[
-  {
-    "id": "k8s-sample-001",
-    "question": "What is a Kubernetes Pod?",
-    "expectedTopics": ["smallest deployable unit", "shared network", "containers"],
-    "expectedSource": "kubernetes.io",
-    "inScope": true
-  },
-  {
-    "id": "oos-sample-001",
-    "question": "What is the recipe for chocolate chip cookies?",
-    "expectedAnswer": "I don’t know.",
-    "inScope": false
-  }
-]
+{
+  "version": 1,
+  "description": "EduPulse golden evaluation set (Story 4 Task 4). In-scope questions are grounded in the 4 PDFs indexed by ingest-static (./resources); 'relevant' lists the doc_id and 1-based PDF pages that contain the answer (Recall@5 / MRR are computed on these). Out-of-scope questions must return exactly 'I don’t know.'.",
+  "corpus": [
+    "kubectl-quick-reference",
+    "cncf-cloud-native-security-whitepaper",
+    "cncf-storage-landscape-whitepaper",
+    "aws-well-architected-framework-security-pillar"
+  ],
+  "questions": [
+    {
+      "id": "kubectl-001",
+      "question": "How do I roll back a Kubernetes deployment to its previous revision with kubectl?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "kubectl-quick-reference",
+          "pages": [
+            7
+          ]
+        }
+      ],
+      "referenceAnswer": "Use `kubectl rollout undo deployment/<name>`; add `--to-revision=N` to roll back to a specific revision and `kubectl rollout history` to list revisions.",
+      "expectedTopics": [
+        "rollout undo",
+        "to-revision",
+        "rollout history"
+      ]
+    },
+    {
+      "id": "kubectl-002",
+      "question": "How can I scale a ReplicaSet named foo to 3 replicas using kubectl?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "kubectl-quick-reference",
+          "pages": [
+            8
+          ]
+        }
+      ],
+      "referenceAnswer": "Run `kubectl scale --replicas=3 rs/foo`.",
+      "expectedTopics": [
+        "kubectl scale",
+        "--replicas=3",
+        "rs/foo"
+      ]
+    },
+    {
+      "id": "kubectl-003",
+      "question": "How do I stream the logs of a running pod with kubectl?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "kubectl-quick-reference",
+          "pages": [
+            9
+          ]
+        }
+      ],
+      "referenceAnswer": "Use `kubectl logs -f my-pod` (add `-c <container>` for a specific container); `--previous` shows logs of the previous container instance.",
+      "expectedTopics": [
+        "logs -f",
+        "-c",
+        "--previous"
+      ]
+    },
+    {
+      "id": "kubectl-004",
+      "question": "How do I forward a local port to a port on a pod using kubectl?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "kubectl-quick-reference",
+          "pages": [
+            9,
+            10
+          ]
+        }
+      ],
+      "referenceAnswer": "Use `kubectl port-forward my-pod 5000:6000` to listen on local port 5000 and forward to port 6000 on the pod; it also works with `svc/` and `deploy/`.",
+      "expectedTopics": [
+        "port-forward",
+        "5000:6000"
+      ]
+    },
+    {
+      "id": "kubectl-005",
+      "question": "How do I safely take a Kubernetes node out of service for maintenance with kubectl?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "kubectl-quick-reference",
+          "pages": [
+            10
+          ]
+        }
+      ],
+      "referenceAnswer": "Mark it unschedulable with `kubectl cordon my-node`, evict workloads with `kubectl drain my-node`, then `kubectl uncordon my-node` when done.",
+      "expectedTopics": [
+        "cordon",
+        "drain",
+        "uncordon"
+      ]
+    },
+    {
+      "id": "kubectl-006",
+      "question": "How can I list all resource types supported by the cluster together with their short names?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "kubectl-quick-reference",
+          "pages": [
+            11
+          ]
+        }
+      ],
+      "referenceAnswer": "Run `kubectl api-resources`; flags such as `--namespaced=true`, `-o wide` or `--verbs=list,get` filter the output.",
+      "expectedTopics": [
+        "api-resources",
+        "shortnames",
+        "--namespaced"
+      ]
+    },
+    {
+      "id": "kubectl-007",
+      "question": "What is the shorthand flag for --all-namespaces in kubectl?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "kubectl-quick-reference",
+          "pages": [
+            2
+          ]
+        }
+      ],
+      "referenceAnswer": "`-A` is the shorthand for `--all-namespaces`.",
+      "expectedTopics": [
+        "-A",
+        "all-namespaces"
+      ]
+    },
+    {
+      "id": "kubectl-008",
+      "question": "What does kubectl cp require inside the container image to work?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "kubectl-quick-reference",
+          "pages": [
+            10
+          ]
+        }
+      ],
+      "referenceAnswer": "`kubectl cp` requires the `tar` binary in the container image; without it the copy fails.",
+      "expectedTopics": [
+        "tar",
+        "kubectl cp"
+      ]
+    },
+    {
+      "id": "security-001",
+      "question": "What are the lifecycle phases of cloud native security?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            4,
+            5
+          ]
+        }
+      ],
+      "referenceAnswer": "Develop, Distribute, Deploy and Runtime.",
+      "expectedTopics": [
+        "Develop",
+        "Distribute",
+        "Deploy",
+        "Runtime"
+      ]
+    },
+    {
+      "id": "security-002",
+      "question": "Why should container images and other artifacts be cryptographically signed?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            5,
+            17
+          ]
+        }
+      ],
+      "referenceAnswer": "Signing at build time and verifying before use protects artifacts from tampering between build and runtime, ensuring integrity, provenance and non-repudiation.",
+      "expectedTopics": [
+        "integrity",
+        "provenance",
+        "tampering",
+        "signature"
+      ]
+    },
+    {
+      "id": "security-003",
+      "question": "Which threat modeling frameworks are recommended for identifying threats in cloud native architectures?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            32
+          ]
+        }
+      ],
+      "referenceAnswer": "A mature, well-used threat model such as STRIDE or OCTAVE, as an enhancement of the four-step OWASP threat modeling.",
+      "expectedTopics": [
+        "STRIDE",
+        "OCTAVE",
+        "OWASP"
+      ]
+    },
+    {
+      "id": "security-004",
+      "question": "How can secrets stored in the orchestrator's native secret store be protected?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            22
+          ]
+        }
+      ],
+      "referenceAnswer": "Several protections exist, e.g. encryption with an external KMS where the KMS key encrypts the data encryption key; alternatively use an external secrets manager.",
+      "expectedTopics": [
+        "KMS",
+        "encryption",
+        "secrets manager"
+      ]
+    },
+    {
+      "id": "security-005",
+      "question": "How does applying zero trust between microservices reduce the impact of a compromise?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            23
+          ]
+        }
+      ],
+      "referenceAnswer": "Policies restrict communication to sanctioned microservice pairs (e.g. network policies), which prevents lateral movement and reduces the blast radius if one microservice is compromised.",
+      "expectedTopics": [
+        "zero trust",
+        "lateral movement",
+        "blast radius",
+        "network policies"
+      ]
+    },
+    {
+      "id": "security-006",
+      "question": "How should system calls made by containers be restricted at runtime?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            23
+          ]
+        }
+      ],
+      "referenceAnswer": "Only sanctioned capabilities and system calls should be allowed, e.g. through seccomp filters; sandboxed runtimes can add stricter host isolation.",
+      "expectedTopics": [
+        "seccomp",
+        "system calls",
+        "sandboxing"
+      ]
+    },
+    {
+      "id": "security-007",
+      "question": "Why should CI servers be isolated, and where should build policies be enforced?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            13
+          ]
+        }
+      ],
+      "referenceAnswer": "CI servers should be isolated and restricted to projects of similar sensitivity, privileged builds run on dedicated servers, and build policies are enforced in the CI pipeline and by the orchestrator's admission controllers.",
+      "expectedTopics": [
+        "CI",
+        "isolated",
+        "admission controllers"
+      ]
+    },
+    {
+      "id": "security-008",
+      "question": "What does dynamic analysis of deployed infrastructure include?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            16
+          ]
+        }
+      ],
+      "referenceAnswer": "Detecting RBAC and IAM configuration drift, validating the expected network attack surface, and ensuring the SOC can detect unusual behaviour in test environments.",
+      "expectedTopics": [
+        "RBAC",
+        "IAM",
+        "configuration drift",
+        "attack surface"
+      ]
+    },
+    {
+      "id": "security-009",
+      "question": "Why should organizations use several stages of container registries?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-cloud-native-security-whitepaper",
+          "pages": [
+            16
+          ]
+        }
+      ],
+      "referenceAnswer": "Because open source images come from public sources; only authorized developers pull public base images into an internal registry that the organization consumes.",
+      "expectedTopics": [
+        "registry staging",
+        "internal registry",
+        "base images"
+      ]
+    },
+    {
+      "id": "storage-001",
+      "question": "What is erasure coding and how does it protect data?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-storage-landscape-whitepaper",
+          "pages": [
+            10
+          ]
+        }
+      ],
+      "referenceAnswer": "Data is split into fragments encoded with configurable parity fragments (e.g. 6+4) and distributed across disks and nodes, giving high redundancy and durability; it typically uses Reed-Solomon codes and is computationally intensive.",
+      "expectedTopics": [
+        "fragments",
+        "parity",
+        "Reed-Solomon",
+        "durability"
+      ]
+    },
+    {
+      "id": "storage-002",
+      "question": "What is the difference between eventually consistent and strongly consistent storage systems?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-storage-landscape-whitepaper",
+          "pages": [
+            5
+          ]
+        }
+      ],
+      "referenceAnswer": "Systems with delays before reads return up-to-date data or before committed data is protected are eventually consistent; with no delays they are strongly consistent.",
+      "expectedTopics": [
+        "eventually consistent",
+        "strongly consistent",
+        "RPO"
+      ]
+    },
+    {
+      "id": "storage-003",
+      "question": "What are Persistent Volumes and Persistent Volume Claims in Kubernetes?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-storage-landscape-whitepaper",
+          "pages": [
+            35
+          ]
+        }
+      ],
+      "referenceAnswer": "A PV is storage provisioned by an administrator; a PVC is storage requested by a user that Kubernetes matches to a PV. PVs can be dynamically provisioned through a Storage Class.",
+      "expectedTopics": [
+        "Persistent Volume",
+        "Persistent Volume Claim",
+        "Storage Class"
+      ]
+    },
+    {
+      "id": "storage-004",
+      "question": "Which consensus algorithm forms the basis of etcd?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-storage-landscape-whitepaper",
+          "pages": [
+            38
+          ]
+        }
+      ],
+      "referenceAnswer": "Raft, which was developed about a decade after Paxos and is the basis of etcd and Consul.",
+      "expectedTopics": [
+        "Raft",
+        "etcd",
+        "Paxos"
+      ]
+    },
+    {
+      "id": "storage-005",
+      "question": "How is the availability of a storage system measured?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-storage-landscape-whitepaper",
+          "pages": [
+            4
+          ]
+        }
+      ],
+      "referenceAnswer": "As uptime percentage (e.g. 99.9%) and with MTTF / MTTR; it is related to the Recovery Time Objective (RTO).",
+      "expectedTopics": [
+        "uptime",
+        "MTTF",
+        "MTTR",
+        "RTO"
+      ]
+    },
+    {
+      "id": "storage-006",
+      "question": "What are block stores and how are their blocks addressed?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-storage-landscape-whitepaper",
+          "pages": [
+            20
+          ]
+        }
+      ],
+      "referenceAnswer": "Block stores persist data in blocks in local, remote or distributed locations; blocks are numerically addressed using Logical Block Addressing (LBA) through a kernel device interface.",
+      "expectedTopics": [
+        "block stores",
+        "Logical Block Addressing",
+        "LBA"
+      ]
+    },
+    {
+      "id": "storage-007",
+      "question": "Why is two-phase commit considered a blocking protocol?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "cncf-storage-landscape-whitepaper",
+          "pages": [
+            38
+          ]
+        }
+      ],
+      "referenceAnswer": "Participants block between sending their vote and receiving the outcome; if the coordinator fails permanently they may block indefinitely without outside intervention.",
+      "expectedTopics": [
+        "two-phase commit",
+        "coordinator",
+        "block"
+      ]
+    },
+    {
+      "id": "aws-001",
+      "question": "What are the design principles of the AWS Well-Architected security pillar?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "aws-well-architected-framework-security-pillar",
+          "pages": [
+            7
+          ]
+        }
+      ],
+      "referenceAnswer": "Implement a strong identity foundation, maintain traceability, apply security at all layers, automate security best practices, protect data in transit and at rest, keep people away from data, and prepare for security events.",
+      "expectedTopics": [
+        "strong identity foundation",
+        "traceability",
+        "all layers",
+        "automate"
+      ]
+    },
+    {
+      "id": "aws-002",
+      "question": "Why should temporary credentials be preferred over long-term access keys in AWS?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "aws-well-architected-framework-security-pillar",
+          "pages": [
+            38
+          ]
+        }
+      ],
+      "referenceAnswer": "Temporary credentials expire automatically, limiting exposure of leaked credentials; federation and roles remove the burden of distributing and rotating static keys and shrink the attack surface.",
+      "expectedTopics": [
+        "temporary credentials",
+        "expire",
+        "federation",
+        "long-term access keys"
+      ]
+    },
+    {
+      "id": "aws-003",
+      "question": "What happens when an AWS KMS key is deleted, and how long is the waiting period?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "aws-well-architected-framework-security-pillar",
+          "pages": [
+            126
+          ]
+        }
+      ],
+      "referenceAnswer": "Deleting a key destroys every ciphertext it protected; AWS KMS enforces a waiting period that defaults to 30 days with a 7-day minimum.",
+      "expectedTopics": [
+        "KMS",
+        "30 days",
+        "7-day",
+        "waiting period"
+      ]
+    },
+    {
+      "id": "aws-004",
+      "question": "How is patch management responsibility shared for AWS abstracted services such as Amazon S3 or DynamoDB?",
+      "inScope": true,
+      "relevant": [
+        {
+          "docId": "aws-well-architected-framework-security-pillar",
+          "pages": [
+            6
+          ]
+        }
+      ],
+      "referenceAnswer": "AWS applies patches without requiring customer action; customers consult the service documentation for notification mechanisms and maintenance options.",
+      "expectedTopics": [
+        "patch management",
+        "abstracted services",
+        "shared responsibility"
+      ]
+    },
+    {
+      "id": "oos-001",
+      "question": "What is the recipe for chocolate chip cookies?",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-002",
+      "question": "What is the capital of Australia?",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-003",
+      "question": "Who won the 2018 FIFA World Cup?",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-004",
+      "question": "Explain how photosynthesis works in plants.",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-005",
+      "question": "Translate 'good morning' into French.",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-006",
+      "question": "Who wrote the novel Pride and Prejudice?",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-007",
+      "question": "What is the derivative of sin(x)?",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-008",
+      "question": "How do I change a flat tire on a car?",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-009",
+      "question": "How do I install Terraform on Windows?",
+      "inScope": false,
+      "category": "near-domain",
+      "expectedAnswer": "I don’t know."
+    },
+    {
+      "id": "oos-010",
+      "question": "How much does an Amazon EC2 t3.micro instance cost per hour?",
+      "inScope": false,
+      "category": "near-domain",
+      "expectedAnswer": "I don’t know."
+    }
+  ]
+}

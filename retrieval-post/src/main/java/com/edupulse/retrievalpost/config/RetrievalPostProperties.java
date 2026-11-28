@@ -13,6 +13,7 @@ public record RetrievalPostProperties(
         Rerank rerank,
         int tokenBudget,
         double similarityThreshold,
+        double rerankScoreThreshold,
         Eval eval
 ) {
 
@@ -20,6 +21,7 @@ public record RetrievalPostProperties(
 
     public static final int DEFAULT_TOKEN_BUDGET = 2500;
     public static final double DEFAULT_SIMILARITY_THRESHOLD = 0.65;
+    public static final double DEFAULT_RERANK_SCORE_THRESHOLD = 0.30;
 
     public RetrievalPostProperties {
         if (rerank == null) {
@@ -28,14 +30,22 @@ public record RetrievalPostProperties(
         if (tokenBudget <= 0) {
             tokenBudget = replaced("APP_TOKEN_BUDGET", tokenBudget, DEFAULT_TOKEN_BUDGET);
         }
-        // 0 is valid: it disables the "I don't know." gate (useful while calibrating).
-        if (Double.isNaN(similarityThreshold) || similarityThreshold < 0 || similarityThreshold > 1) {
+        // 0 is valid for both thresholds: it disables the "I don't know." gate (useful while calibrating).
+        if (!isUnitInterval(similarityThreshold)) {
             similarityThreshold = replaced("APP_SIMILARITY_THRESHOLD (expected 0..1)",
                     similarityThreshold, DEFAULT_SIMILARITY_THRESHOLD);
+        }
+        if (!isUnitInterval(rerankScoreThreshold)) {
+            rerankScoreThreshold = replaced("APP_RERANK_SCORE_THRESHOLD (expected 0..1)",
+                    rerankScoreThreshold, DEFAULT_RERANK_SCORE_THRESHOLD);
         }
         if (eval == null) {
             eval = new Eval(null);
         }
+    }
+
+    private static boolean isUnitInterval(double value) {
+        return !Double.isNaN(value) && value >= 0 && value <= 1;
     }
 
     private static <T> T replaced(String name, Object invalid, T fallback) {

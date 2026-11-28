@@ -1,5 +1,8 @@
 package com.edupulse.retrievalpost.controller;
 
+import com.edupulse.retrievalpost.answer.AnswerGenerator;
+import com.edupulse.retrievalpost.answer.AnswerService;
+import com.edupulse.retrievalpost.dto.AnswerResponse;
 import com.edupulse.retrievalpost.dto.ContextResponse;
 import com.edupulse.retrievalpost.dto.QueryRequest;
 import com.edupulse.retrievalpost.dto.RerankResponse;
@@ -17,6 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>{@code POST /rerank} — vector search for the top {@code APP_RERANK_TOP_N} candidates, Cohere rerank to
  *       {@code APP_RERANK_TOP_K}.</li>
  *   <li>{@code POST /context} — the above plus neighbor stitching within {@code APP_TOKEN_BUDGET}.</li>
+ *   <li>{@code POST /answer} — the above plus a grounded answer with mandatory citations, or exactly
+ *       {@code "I don’t know."} when the context is not relevant enough.</li>
  * </ul>
  */
 @RestController
@@ -25,9 +30,14 @@ public class RetrievalController {
     private static final Logger log = LoggerFactory.getLogger(RetrievalController.class);
 
     private final RetrievalPipeline pipeline;
+    private final AnswerService answerService;
+    private final AnswerGenerator answerGenerator;
 
-    public RetrievalController(RetrievalPipeline pipeline) {
+    public RetrievalController(RetrievalPipeline pipeline, AnswerService answerService,
+                               AnswerGenerator answerGenerator) {
         this.pipeline = pipeline;
+        this.answerService = answerService;
+        this.answerGenerator = answerGenerator;
     }
 
     @PostMapping(path = "/rerank", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -44,5 +54,13 @@ public class RetrievalController {
         String query = QueryValidator.validate(request);
         log.info("Context request received: queryLength={}", query.length());
         return ContextResponse.of(pipeline.context(query));
+    }
+
+    @PostMapping(path = "/answer", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public AnswerResponse answer(@RequestBody(required = false) QueryRequest request) {
+        String query = QueryValidator.validate(request);
+        log.info("Answer request received: queryLength={}", query.length());
+        return AnswerResponse.of(answerService.answer(query), answerGenerator.modelName());
     }
 }

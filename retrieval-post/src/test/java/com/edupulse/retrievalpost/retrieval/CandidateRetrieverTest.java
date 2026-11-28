@@ -27,7 +27,7 @@ class CandidateRetrieverTest {
     void setUp() {
         vectorStore = mock(VectorStore.class);
         RetrievalPostProperties properties = new RetrievalPostProperties(
-                new RetrievalPostProperties.Rerank(20, 5, "", "rerank-v3.5", 3000), 2500, 0.65, null);
+                new RetrievalPostProperties.Rerank(20, 5, "", "rerank-v3.5", 3000), 2500, 0.65, 0.30, null);
         retriever = new CandidateRetriever(vectorStore, properties);
     }
 

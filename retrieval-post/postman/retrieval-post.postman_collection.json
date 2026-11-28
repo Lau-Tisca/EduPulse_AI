@@ -1,0 +1,607 @@
+{
+  "info": {
+    "name": "retrieval-post — Rerank, Context & Cited Answers (Story 4, Tasks 1-3)",
+    "description": "Integration tests for retrieval-post through the API gateway: POST /retrieval-post/rerank (Task 1), /context (Task 2) and /answer (Task 3: mandatory citations + exact 'I don’t know.' fallback). Start the stack first: docker compose up -d --build. Run headless with Newman: npx newman run retrieval-post/postman/retrieval-post.postman_collection.json -r cli,json --reporter-json-export retrieval-post/postman/reports/newman-report.json",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health is UP (200)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/actuator/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "actuator",
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('service is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Task 1 - Rerank",
+      "item": [
+        {
+          "name": "Rerank RBAC question -> top-K with citation metadata (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/rerank",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "rerank"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"How does Kubernetes RBAC work?\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('at most 5 results ranked 1..n', () => {",
+                  "  pm.expect(body.results.length).to.be.within(1, 5);",
+                  "  body.results.forEach((r, i) => pm.expect(r.rank).to.eql(i + 1));",
+                  "});",
+                  "pm.test('every result carries source / page / chunkIndex', () => {",
+                  "  body.results.forEach(r => {",
+                  "    pm.expect(r.source).to.be.a('string').and.not.empty;",
+                  "    pm.expect(r.chunkIndex).to.be.a('number');",
+                  "    pm.expect(r).to.have.property('page');",
+                  "  });",
+                  "});",
+                  "pm.test('rerank outcome is consistent', () => {",
+                  "  if (body.reranked) {",
+                  "    pm.expect(body.fallbackReason).to.be.null;",
+                  "    body.results.forEach(r => pm.expect(r.rerankScore).to.be.a('number'));",
+                  "  } else {",
+                  "    pm.expect(['MISSING_API_KEY', 'TIMEOUT', 'API_ERROR', 'INVALID_RESPONSE']).to.include(body.fallbackReason);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Task 2 - Context",
+      "item": [
+        {
+          "name": "Context RBAC question -> stitched passages within token budget (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/context",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "context"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"How does Kubernetes RBAC work?\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('totalTokens <= tokenBudget', () => pm.expect(body.totalTokens).to.be.at.most(body.tokenBudget));",
+                  "pm.test('passage token counts add up to totalTokens', () => {",
+                  "  const sum = body.passages.reduce((acc, p) => acc + p.tokenCount, 0);",
+                  "  pm.expect(sum).to.eql(body.totalTokens);",
+                  "});",
+                  "pm.test('passages carry source / pages / chunkIndexes', () => {",
+                  "  pm.expect(body.passages.length).to.be.above(0);",
+                  "  body.passages.forEach(p => {",
+                  "    pm.expect(p.source).to.be.a('string').and.not.empty;",
+                  "    pm.expect(p.pages).to.be.an('array');",
+                  "    pm.expect(p.chunkIndexes).to.be.an('array').that.is.not.empty;",
+                  "    pm.expect(p.anchorChunkIndexes).to.be.an('array').that.is.not.empty;",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Task 3 - Answer",
+      "item": [
+        {
+          "name": "Answer in-scope kubectl question -> cited answer (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/answer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"How do I roll back a Kubernetes deployment to its previous revision with kubectl?\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('question is answered, not refused', () => {",
+                  "  pm.expect(body.refused, 'refusalReason=' + body.refusalReason).to.eql(false);",
+                  "  pm.expect(body.llmCalled).to.eql(true);",
+                  "});",
+                  "pm.test('answer has inline [n] citation markers', () => pm.expect(body.answer).to.match(/\\[\\d+\\]/));",
+                  "pm.test('every marker resolves to a structured citation', () => {",
+                  "  const ids = body.citations.map(c => c.id);",
+                  "  const markers = [...body.answer.matchAll(/\\[(\\d+)\\]/g)].map(m => Number(m[1]));",
+                  "  markers.forEach(m => pm.expect(ids, 'marker [' + m + ']').to.include(m));",
+                  "});",
+                  "pm.test('citations carry source / page / chunk_index', () => {",
+                  "  pm.expect(body.citations.length).to.be.above(0);",
+                  "  body.citations.forEach(c => {",
+                  "    pm.expect(c.source).to.be.a('string').and.not.empty;",
+                  "    pm.expect(c.docId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(c.chunkIndex).to.be.a('number');",
+                  "    pm.expect(c).to.have.property('page');",
+                  "  });",
+                  "});",
+                  "pm.test('relevance passed its threshold', () => {",
+                  "  pm.expect(body.relevance.passed).to.eql(true);",
+                  "  pm.expect(body.relevance.score).to.be.at.least(body.relevance.threshold);",
+                  "});",
+                  "pm.test('context stayed within the token budget', () => pm.expect(body.contextTokens).to.be.at.most(body.tokenBudget));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Answer out-of-scope question -> exact \"I don’t know.\" (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/answer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"What is the recipe for chocolate chip cookies?\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('answer is exactly the refusal string', () => pm.expect(body.answer).to.eql('I don’t know.'));",
+                  "pm.test('refused with a reason and no citations', () => {",
+                  "  pm.expect(body.refused).to.eql(true);",
+                  "  pm.expect(['NO_CONTEXT', 'BELOW_THRESHOLD', 'MODEL_DECLINED', 'UNCITED', 'TOO_LONG']).to.include(body.refusalReason);",
+                  "  pm.expect(body.citations).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Answer near-domain question not in corpus -> exact \"I don’t know.\" (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/answer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"How much does an Amazon EC2 t3.micro instance cost per hour?\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('answer is exactly the refusal string', () => pm.expect(body.answer).to.eql('I don’t know.'));",
+                  "pm.test('no citations', () => pm.expect(body.citations).to.be.an('array').that.is.empty);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Validation errors",
+      "item": [
+        {
+          "name": "Answer blank query -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/answer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"   \"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('problem detail explains the error', () => pm.expect(pm.response.json().detail).to.eql('query must not be blank'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Answer missing query -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/answer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('problem detail explains the error', () => pm.expect(pm.response.json().detail).to.eql('query must not be blank'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Answer malformed JSON -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/answer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\":",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Answer query over 1000 chars -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/answer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('problem detail explains the error', () => pm.expect(pm.response.json().detail).to.eql('query must be at most 1000 characters'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rerank blank query -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/rerank",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "rerank"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('problem detail explains the error', () => pm.expect(pm.response.json().detail).to.eql('query must not be blank'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Context blank query -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/retrieval-post/context",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "context"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\": \"\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('problem detail explains the error', () => pm.expect(pm.response.json().detail).to.eql('query must not be blank'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
