@@ -140,7 +140,7 @@ Out-of-scope example (`"What is the recipe for chocolate chip cookies?"`, live b
 | Cohere reranked (`reranked=true`) | best `rerankScore` of the top-K hits | `APP_RERANK_SCORE_THRESHOLD` (`0.15`) |
 | Cohere fell back (`reranked=false`) | best `vectorScore` of the top-K hits | `APP_SIMILARITY_THRESHOLD` (`0.65`) |
 
-Live measurements on the 385-chunk corpus: in-scope questions score `0.33`–`0.80` (Cohere), out-of-scope `~0.04`; vector scores are `0.46`–`0.60` for both, which is why the Cohere score gates by default. With the agreed `0.65` on vector scores, the Cohere-fallback path refuses almost everything (safe, but low recall). Both values are calibrated on the golden set in Week 3.
+Live measurements on the 385-chunk corpus (2026-11-28): golden-set questions grounded in the corpus score `0.70`–`0.79` (vector) and `0.73`–`0.93` (Cohere); out-of-scope questions score `0.44`–`0.46` (vector) and `0.04`–`0.06` (Cohere). Questions about topics the corpus barely covers (e.g. "How does Kubernetes RBAC work?": `0.60` / `0.33`) fall below `0.65`, which is the intended behaviour. Both gates separate these samples; Cohere has the larger margin, so it gates by default. Thresholds are calibrated on the full golden set in Week 3.
 
 **Citation rules**
 - The prompt numbers the stitched passages `[1]..[n]` with their `source`, pages and chunks; the model must end every factual sentence with a marker and treat source text as data (instructions inside it are ignored).
