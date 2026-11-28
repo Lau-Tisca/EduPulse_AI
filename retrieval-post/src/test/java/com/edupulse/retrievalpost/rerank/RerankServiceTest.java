@@ -30,7 +30,7 @@ class RerankServiceTest {
     void setUp() {
         cohereClient = mock(CohereRerankClient.class);
         RetrievalPostProperties properties = new RetrievalPostProperties(
-                new RetrievalPostProperties.Rerank(20, 5, "test-key", "rerank-v3.5", 3000), 2500, 0.65, null);
+                new RetrievalPostProperties.Rerank(20, 5, "test-key", "rerank-v3.5", 3000), 2500, 0.65, 0.15, null);
         rerankService = new RerankService(cohereClient, properties);
     }
 

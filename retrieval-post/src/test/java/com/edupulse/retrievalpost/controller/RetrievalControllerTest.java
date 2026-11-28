@@ -8,6 +8,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.edupulse.retrievalpost.answer.AnswerGenerationException;
+import com.edupulse.retrievalpost.answer.AnswerGenerator;
+import com.edupulse.retrievalpost.answer.AnswerResult;
+import com.edupulse.retrievalpost.answer.AnswerService;
+import com.edupulse.retrievalpost.answer.Citation;
+import com.edupulse.retrievalpost.answer.RefusalReason;
+import com.edupulse.retrievalpost.answer.RelevanceGate.Relevance;
+import com.edupulse.retrievalpost.answer.RelevanceGate.ScoreType;
 import com.edupulse.retrievalpost.exception.CandidateRetrievalException;
 import com.edupulse.retrievalpost.exception.GlobalExceptionHandler;
 import com.edupulse.retrievalpost.pipeline.PipelineResult;
@@ -31,14 +39,23 @@ class RetrievalControllerTest {
     private static final RankedChunk HIT =
             new RankedChunk(1, "a", "k8s-arch", 1, "k8s-arch.pdf", 3, 12, "pod text", 0.80, 0.93);
 
+    private static final StitchedContext CONTEXT = new StitchedContext(
+            List.of(new StitchedPassage(1, "k8s", 1, "k8s.pdf", List.of(2, 3), List.of(4, 5, 6), List.of(5),
+                    0.9, 0.8, 900, "stitched text")),
+            900, 2500, 0, true);
+
     private RetrievalPipeline pipeline;
+    private AnswerService answerService;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         pipeline = mock(RetrievalPipeline.class);
+        answerService = mock(AnswerService.class);
+        AnswerGenerator generator = mock(AnswerGenerator.class);
+        when(generator.modelName()).thenReturn("gemini-3.5-flash-lite");
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new RetrievalController(pipeline))
+                .standaloneSetup(new RetrievalController(pipeline, answerService, generator))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -108,8 +125,68 @@ class RetrievalControllerTest {
                 .andExpect(jsonPath("$.passages[0].text").value("stitched text"));
     }
 
+    @Test
+    void answerReturnsCitedAnswerWithRelevanceAndContextSummary() throws Exception {
+        PipelineResult retrieved = new PipelineResult("What is a Pod?", 20,
+                new RerankResult(List.of(HIT), true, null, "rerank-v3.5", 100), CONTEXT);
+        Citation citation = new Citation(1, "k8s", 1, "k8s.pdf", 2, 5, List.of(2, 3), List.of(4, 5, 6));
+        when(answerService.answer("What is a Pod?")).thenReturn(new AnswerResult("What is a Pod?",
+                "A Pod is the smallest deployable unit [1].", false, null, List.of(citation),
+                new Relevance(0.9, ScoreType.RERANK, 0.15, true), retrieved, true, 640));
+
+        mockMvc.perform(post("/answer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"What is a Pod?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("A Pod is the smallest deployable unit [1]."))
+                .andExpect(jsonPath("$.refused").value(false))
+                .andExpect(jsonPath("$.refusalReason").doesNotExist())
+                .andExpect(jsonPath("$.citations[0].id").value(1))
+                .andExpect(jsonPath("$.citations[0].source").value("k8s.pdf"))
+                .andExpect(jsonPath("$.citations[0].page").value(2))
+                .andExpect(jsonPath("$.citations[0].chunkIndex").value(5))
+                .andExpect(jsonPath("$.citations[0].chunkIndexes.length()").value(3))
+                .andExpect(jsonPath("$.relevance.scoreType").value("RERANK"))
+                .andExpect(jsonPath("$.relevance.threshold").value(0.15))
+                .andExpect(jsonPath("$.llmCalled").value(true))
+                .andExpect(jsonPath("$.llmModel").value("gemini-3.5-flash-lite"))
+                .andExpect(jsonPath("$.passages").value(1))
+                .andExpect(jsonPath("$.contextTokens").value(900))
+                .andExpect(jsonPath("$.tokenBudget").value(2500));
+    }
+
+    @Test
+    void answerReturnsExactRefusalString() throws Exception {
+        PipelineResult retrieved = new PipelineResult("cookie recipe", 20,
+                new RerankResult(List.of(HIT), true, null, "rerank-v3.5", 100), CONTEXT);
+        when(answerService.answer(anyString())).thenReturn(new AnswerResult("cookie recipe", "I don’t know.",
+                true, RefusalReason.BELOW_THRESHOLD, List.of(),
+                new Relevance(0.04, ScoreType.RERANK, 0.15, false), retrieved, false, 300));
+
+        mockMvc.perform(post("/answer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"cookie recipe\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("I don’t know."))
+                .andExpect(jsonPath("$.refused").value(true))
+                .andExpect(jsonPath("$.refusalReason").value("BELOW_THRESHOLD"))
+                .andExpect(jsonPath("$.citations.length()").value(0))
+                .andExpect(jsonPath("$.llmCalled").value(false));
+    }
+
+    @Test
+    void returns503WhenAnswerGenerationFails() throws Exception {
+        when(answerService.answer(anyString())).thenThrow(new AnswerGenerationException("boom"));
+
+        mockMvc.perform(post("/answer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"What is a Pod?\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.detail").value("Answer generation is temporarily unavailable"));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"/rerank", "/context"})
+    @ValueSource(strings = {"/rerank", "/context", "/answer"})
     void rejectsBlankQueryWith400(String path) throws Exception {
         mockMvc.perform(post(path)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -117,7 +194,7 @@ class RetrievalControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("query must not be blank"));
 
-        verifyNoInteractions(pipeline);
+        verifyNoInteractions(pipeline, answerService);
     }
 
     @ParameterizedTest
@@ -128,7 +205,7 @@ class RetrievalControllerTest {
                         .content(body))
                 .andExpect(status().isBadRequest());
 
-        verifyNoInteractions(pipeline);
+        verifyNoInteractions(pipeline, answerService);
     }
 
     @Test
@@ -140,7 +217,7 @@ class RetrievalControllerTest {
                         .content("{\"query\":\"" + longQuery + "\"}"))
                 .andExpect(status().isBadRequest());
 
-        verifyNoInteractions(pipeline);
+        verifyNoInteractions(pipeline, answerService);
     }
 
     @Test

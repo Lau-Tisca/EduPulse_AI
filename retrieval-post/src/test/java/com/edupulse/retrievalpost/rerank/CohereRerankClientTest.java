@@ -37,7 +37,7 @@ class CohereRerankClientTest {
         RestClient.Builder builder = RestClient.builder().baseUrl(CohereClientConfig.COHERE_BASE_URL);
         server = MockRestServiceServer.bindTo(builder).build();
         RetrievalPostProperties properties = new RetrievalPostProperties(
-                new RetrievalPostProperties.Rerank(20, 5, apiKey, "rerank-v3.5", 3000), 2500, 0.65, null);
+                new RetrievalPostProperties.Rerank(20, 5, apiKey, "rerank-v3.5", 3000), 2500, 0.65, 0.15, null);
         return new CohereRerankClient(builder.build(), properties);
     }
 

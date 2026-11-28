@@ -1,5 +1,6 @@
 package com.edupulse.retrievalpost.exception;
 
+import com.edupulse.retrievalpost.answer.AnswerGenerationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -32,5 +33,12 @@ public class GlobalExceptionHandler {
         log.error("Candidate retrieval failed", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "Vector search is temporarily unavailable");
+    }
+
+    @ExceptionHandler(AnswerGenerationException.class)
+    public ProblemDetail handleGenerationFailure(AnswerGenerationException ex) {
+        log.error("Answer generation failed", ex);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "Answer generation is temporarily unavailable");
     }
 }

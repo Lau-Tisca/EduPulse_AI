@@ -15,10 +15,12 @@
 | Rerank API Timeout (connect + per-read, ms) | `3000` | `APP_RERANK_TIMEOUT_MS` |
 | Cohere API Key | *(optional)* | `COHERE_API_KEY` |
 | Neighbor Stitching Token Budget | `2500` | `APP_TOKEN_BUDGET` |
-| Similarity Threshold | `0.65` | `APP_SIMILARITY_THRESHOLD` |
+| Similarity Threshold (best vector score, used when Cohere fell back) | `0.65` | `APP_SIMILARITY_THRESHOLD` |
+| Rerank Score Threshold (best Cohere relevance score) | `0.15` | `APP_RERANK_SCORE_THRESHOLD` |
+| Answer model / temperature | `gemini-3.5-flash-lite` / `0.1` | `LLM_CHAT_MODEL` / `LLM_ANSWER_TEMPERATURE` |
 | Golden Evaluation Set | `classpath:eval/golden-set.json` | `APP_EVAL_GOLDEN_SET_RESOURCE` |
 
-Invalid values (e.g. `APP_RERANK_TOP_K > APP_RERANK_TOP_N`, threshold outside `0..1`, non-positive budget/timeout) are replaced by the defaults above and logged as `WARN`. `APP_SIMILARITY_THRESHOLD=0` is valid (disables the `"I don’t know."` gate, useful for calibration).
+Invalid values (e.g. `APP_RERANK_TOP_K > APP_RERANK_TOP_N`, threshold outside `0..1`, non-positive budget/timeout) are replaced by the defaults above and logged as `WARN`. A threshold of `0` is valid for both `APP_SIMILARITY_THRESHOLD` and `APP_RERANK_SCORE_THRESHOLD` (disables that `"I don’t know."` gate, useful for calibration).
 
 ### Evaluation Gates
 - `Recall@5 >= 0.80`
@@ -99,14 +101,97 @@ curl -X POST http://localhost:8080/retrieval-post/context \
 - Passages are ordered by `rank` (best rerank position of the hits they contain).
 
 ### Task 3 — Mandatory Citations & `"I don’t know."` Fallback
-- If the maximum similarity/relevance score is below `APP_SIMILARITY_THRESHOLD=0.65` (or no relevant context passes threshold), skip LLM generation and return the exact string `"I don’t know."`.
-- Otherwise, generate a concise grounded answer via `gemini-3.5-flash-lite` with mandatory inline citations (`doc_id`, `source`, `page`/`chunk_index`).
+- If no context fits or the best relevance score is below its threshold, skip LLM generation and return the exact string `"I don’t know."` (U+2019 apostrophe).
+- Otherwise, generate a concise grounded answer via `gemini-3.5-flash-lite` with mandatory inline citations resolved to `doc_id`, `source`, `page` and `chunk_index`.
+
+#### Endpoint: `POST /answer` (via gateway: `POST http://localhost:8080/retrieval-post/answer`)
+Vector search → Cohere rerank → neighbor stitching (`/context`) → relevance gate → grounded answer with citations.
+
+```bash
+curl -X POST http://localhost:8080/retrieval-post/answer \
+  -H "Content-Type: application/json" \
+  -d '{"query":"Which consensus algorithm forms the basis of etcd?"}'
+```
+
+```json
+{
+  "query": "Which consensus algorithm forms the basis of etcd?",
+  "answer": "Raft forms the basis of the etcd cloud-native key-value store [1].",
+  "refused": false, "refusalReason": null,
+  "citations": [
+    { "id": 1, "docId": "cncf-storage-landscape-whitepaper", "version": 1,
+      "source": "cncf-storage-landscape-whitepaper.pdf", "page": 38, "chunkIndex": 56,
+      "pages": [36, 37, 38], "chunkIndexes": [53, 54, 55, 56, 57] }
+  ],
+  "relevance": { "score": 0.80, "scoreType": "RERANK", "threshold": 0.15, "passed": true },
+  "llmCalled": true, "llmModel": "gemini-3.5-flash-lite",
+  "reranked": true, "fallbackReason": null, "rerankModel": "rerank-v3.5",
+  "candidates": 20, "passages": 3, "contextTokens": 2453, "tokenBudget": 2500, "latencyMs": 1350
+}
+```
+
+Out-of-scope example (`"What is the recipe for chocolate chip cookies?"`, live best `rerankScore` `0.04`):
+`"answer": "I don’t know."`, `"refused": true`, `"refusalReason": "BELOW_THRESHOLD"`, `"citations": []`, `"llmCalled": false`.
+
+**Relevance gate** (`RelevanceGate`) — Cohere scores and cosine similarities have different scales, so each has its own threshold:
+
+| Rerank outcome | Score compared | Threshold |
+|---|---|---|
+| Cohere reranked (`reranked=true`) | best `rerankScore` of the top-K hits | `APP_RERANK_SCORE_THRESHOLD` (`0.15`) |
+| Cohere fell back (`reranked=false`) | best `vectorScore` of the top-K hits | `APP_SIMILARITY_THRESHOLD` (`0.65`) |
+
+Live measurements on the 385-chunk corpus: in-scope questions score `0.33`–`0.80` (Cohere), out-of-scope `~0.04`; vector scores are `0.46`–`0.60` for both, which is why the Cohere score gates by default. With the agreed `0.65` on vector scores, the Cohere-fallback path refuses almost everything (safe, but low recall). Both values are calibrated on the golden set in Week 3.
+
+**Citation rules**
+- The prompt numbers the stitched passages `[1]..[n]` with their `source`, pages and chunks; the model must end every factual sentence with a marker and treat source text as data (instructions inside it are ignored).
+- `CitationExtractor` (ReDoS-safe, bounded regex) keeps only markers that point to a provided passage, rewrites `[1, 2]` as `[1][2]` and removes unknown ids (`WARN` log).
+- `citations` lists only the passages actually cited, in order of first mention. `page`/`chunkIndex` are those of the best-ranked reranked hit inside the passage; `pages`/`chunkIndexes` cover the whole stitched passage.
+
+**`refusalReason`** (answer is always exactly `"I don’t know."`, `citations` empty):
+
+| Reason | When | LLM called |
+|---|---|---|
+| `NO_CONTEXT` | no passage fits in the context | no |
+| `BELOW_THRESHOLD` | best score below its threshold | no |
+| `MODEL_DECLINED` | the model said it does not know (any apostrophe/case) | yes |
+| `UNCITED` | the model answered without a single valid citation — uncited answers are never returned | yes |
+
+- `400 Bad Request`: same validation as `/rerank` and `/context`.
+- `503 Service Unavailable`: vector search failed, or the chat model call failed / returned an empty answer (`"Answer generation is temporarily unavailable"`).
 
 ### Task 4 — Evaluation Harness
 - Load `classpath:eval/golden-set.json` and expose an evaluation runner computing `Recall@5`, `MRR`, `Faithfulness`, and out-of-scope refusal accuracy against the agreed numeric gates.
 
 ---
 
+### Golden Set (`classpath:eval/golden-set.json`)
+`38` questions: `28` in-scope questions grounded in the 4 indexed PDFs (kubectl reference, CNCF security & storage whitepapers, AWS security pillar) and `10` out-of-scope ones (`8` general + `2` near-domain that are not covered by the corpus). Each in-scope question lists `relevant` `{docId, pages}` (1-based PDF pages, same numbering as the `page` metadata in `vector_store`) for `Recall@5` / `MRR`, plus a `referenceAnswer` and `expectedTopics` for faithfulness checks. Out-of-scope questions expect exactly `"I don’t know."`. `GoldenSetTest` validates the structure on every build.
+
+---
+
+## Testing & Exported Reports
+
+**Unit tests** — `mvn test -pl retrieval-post` (success + failure paths for every task). `JsonTestReportListener` (JUnit Platform listener registered via `META-INF/services`) also exports every result to `retrieval-post/target/test-reports/retrieval-post-tests.json`:
+
+```json
+{ "module": "retrieval-post", "generatedAt": "…", "durationMs": 5200,
+  "summary": { "total": 106, "passed": 106, "failed": 0, "aborted": 0, "skipped": 0 },
+  "tests": [ { "class": "…AnswerServiceTest", "method": "uncitedAnswerIsNeverReturned",
+               "displayName": "uncitedAnswerIsNeverReturned()", "status": "PASSED", "durationMs": 3, "failure": null } ] }
+```
+
+Other modules can reuse it by copying `src/test/java/.../testreport/JsonTestReportListener.java`, the service file and the `junit-platform-launcher` test dependency.
+
+**Integration tests (Postman)** — `retrieval-post/postman/retrieval-post.postman_collection.json` runs against the full stack through the gateway (`docker compose up -d --build`): health, `/rerank`, `/context`, `/answer` (cited in-scope answer, exact refusal for out-of-scope and near-domain questions) and `400` validation (12 requests, 34 assertions). Assertions check structure, not LLM wording. Run headless and export JSON:
+
+```bash
+npx newman run retrieval-post/postman/retrieval-post.postman_collection.json \
+  -r cli,json --reporter-json-export retrieval-post/postman/reports/newman-report.json
+```
+
+---
+
 ## Definition of Done
-- Success + failure/fallback tests (including Cohere fallback and `< 0.65` threshold refusal) via `mvn test -pl retrieval-post`.
+- Success + failure/fallback tests (Cohere fallback, threshold refusal, uncited/declined answers, generation failure) via `mvn test -pl retrieval-post`, exported as JSON.
+- Postman/Newman integration run through `api-gateway` with JSON export.
 - Exposed actuator health endpoint at `/actuator/health`.
