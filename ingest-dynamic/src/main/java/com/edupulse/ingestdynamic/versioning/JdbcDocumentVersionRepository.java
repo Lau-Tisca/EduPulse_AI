@@ -67,6 +67,9 @@ public class JdbcDocumentVersionRepository implements DocumentVersionRepository 
     @Transactional
     public Optional<String> tryClaim(String docId, int targetVersion, String checksum) {
         ensureStateTable();
+        if (hasActiveStaticClaim(docId)) {
+            return Optional.empty();
+        }
         // Clean up any unactivated partial chunks left behind by a prior FAILED or expired (>15m) CLAIMED attempt.
         jdbcTemplate.update("""
                 DELETE FROM vector_store v
@@ -235,6 +238,23 @@ public class JdbcDocumentVersionRepository implements DocumentVersionRepository 
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparingInt(DocumentVersionInfo::version))
                 .toList();
+    }
+
+    private boolean hasActiveStaticClaim(String docId) {
+        Boolean staticTableExists = jdbcTemplate.queryForObject("""
+                SELECT to_regclass('static_ingest_state') IS NOT NULL
+                """, Boolean.class);
+        if (!Boolean.TRUE.equals(staticTableExists)) {
+            return false;
+        }
+        Integer activeClaims = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM static_ingest_state
+                WHERE doc_id = ?
+                  AND status = 'CLAIMED'
+                  AND updated_at >= CURRENT_TIMESTAMP - INTERVAL '15 minutes'
+                """, Integer.class, docId);
+        return activeClaims != null && activeClaims > 0;
     }
 
     private Optional<Integer> findStateVersion(String docId) {

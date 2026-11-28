@@ -171,6 +171,18 @@ class JdbcDocumentVersionRepositoryTest {
     }
 
     @Test
+    void tryClaimReturnsEmptyWhenStaticIngestionHasActiveClaim() {
+        when(jdbcTemplate.queryForObject(contains("to_regclass('static_ingest_state')"), eq(Boolean.class)))
+                .thenReturn(Boolean.TRUE);
+        when(jdbcTemplate.queryForObject(contains("FROM static_ingest_state"), eq(Integer.class), eq("new-pdf")))
+                .thenReturn(1);
+
+        assertThat(repository.tryClaim("new-pdf", 1, "sha-v1")).isEmpty();
+        verify(jdbcTemplate, never()).queryForObject(
+                contains("INSERT INTO dynamic_ingest_state"), eq(Boolean.class), any(), any(), any(), any());
+    }
+
+    @Test
     void resetInterruptedClaimsOnlyRecoversStaleLeasesOlderThan15Minutes() {
         when(jdbcTemplate.update(contains("SET status = 'FAILED'"))).thenReturn(2);
 
