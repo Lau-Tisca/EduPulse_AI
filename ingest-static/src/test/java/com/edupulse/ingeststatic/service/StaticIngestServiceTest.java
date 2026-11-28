@@ -231,6 +231,27 @@ class StaticIngestServiceTest {
         assertThat(cleaned).doesNotContain("\u0000");
     }
 
+    @Test
+    void chunkerPreservesTailTokensOnFinalChunkWithOverlap() {
+        StructureAwareChunker chunker = new StructureAwareChunker(new IngestStaticProperties(64, 16, tempDir.toString()));
+        StringBuilder body = new StringBuilder();
+        for (int i = 1; i <= 95; i++) {
+            body.append("Kubernetes scheduler binding step ").append(i).append(". ");
+        }
+        body.append("FINAL_STATIC_TAIL_MARKER.");
+
+        List<Document> chunks = chunker.chunk(
+                List.of(new Document(body.toString(), java.util.Map.of("page", 1))),
+                "k8s-sched",
+                "k8s-sched.pdf",
+                "sha-1",
+                1
+        );
+
+        assertThat(chunks.size()).isGreaterThanOrEqualTo(3);
+        assertThat(chunks.getLast().getText()).contains("FINAL_STATIC_TAIL_MARKER.");
+    }
+
     private byte[] createMultiColumnAndTablePdf() throws IOException {
         try (PDDocument document = new PDDocument();
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
