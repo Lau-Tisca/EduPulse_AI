@@ -132,7 +132,7 @@ class RetrievalControllerTest {
         Citation citation = new Citation(1, "k8s", 1, "k8s.pdf", 2, 5, List.of(2, 3), List.of(4, 5, 6));
         when(answerService.answer("What is a Pod?")).thenReturn(new AnswerResult("What is a Pod?",
                 "A Pod is the smallest deployable unit [1].", false, null, List.of(citation),
-                new Relevance(0.9, ScoreType.RERANK, 0.15, true), retrieved, true, 640));
+                new Relevance(0.9, ScoreType.RERANK, 0.30, true), retrieved, true, 640));
 
         mockMvc.perform(post("/answer")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -147,7 +147,7 @@ class RetrievalControllerTest {
                 .andExpect(jsonPath("$.citations[0].chunkIndex").value(5))
                 .andExpect(jsonPath("$.citations[0].chunkIndexes.length()").value(3))
                 .andExpect(jsonPath("$.relevance.scoreType").value("RERANK"))
-                .andExpect(jsonPath("$.relevance.threshold").value(0.15))
+                .andExpect(jsonPath("$.relevance.threshold").value(0.30))
                 .andExpect(jsonPath("$.llmCalled").value(true))
                 .andExpect(jsonPath("$.llmModel").value("gemini-3.5-flash-lite"))
                 .andExpect(jsonPath("$.passages").value(1))
@@ -161,7 +161,7 @@ class RetrievalControllerTest {
                 new RerankResult(List.of(HIT), true, null, "rerank-v3.5", 100), CONTEXT);
         when(answerService.answer(anyString())).thenReturn(new AnswerResult("cookie recipe", "I don’t know.",
                 true, RefusalReason.BELOW_THRESHOLD, List.of(),
-                new Relevance(0.04, ScoreType.RERANK, 0.15, false), retrieved, false, 300));
+                new Relevance(0.04, ScoreType.RERANK, 0.30, false), retrieved, false, 300));
 
         mockMvc.perform(post("/answer")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -38,7 +38,7 @@ class AnswerServiceTest {
     void setUp() {
         pipeline = mock(RetrievalPipeline.class);
         generator = mock(AnswerGenerator.class);
-        service = new AnswerService(pipeline, new RelevanceGate(0.65, 0.15), new AnswerPromptBuilder(), generator,
+        service = new AnswerService(pipeline, new RelevanceGate(0.65, 0.30), new AnswerPromptBuilder(), generator,
                 new CitationExtractor());
     }
 

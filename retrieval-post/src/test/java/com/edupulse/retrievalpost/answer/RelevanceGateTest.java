@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 class RelevanceGateTest {
 
-    private final RelevanceGate gate = new RelevanceGate(0.65, 0.15);
+    private final RelevanceGate gate = new RelevanceGate(0.65, 0.30);
 
     private static RankedChunk chunk(int rank, Double vectorScore, Double rerankScore) {
         return new RankedChunk(rank, "id" + rank, "doc", 1, "doc.pdf", 1, rank, "text", vectorScore, rerankScore);
@@ -34,7 +34,7 @@ class RelevanceGateTest {
         assertThat(relevance.passed()).isTrue();
         assertThat(relevance.scoreType()).isEqualTo(ScoreType.RERANK);
         assertThat(relevance.score()).isEqualTo(0.33);
-        assertThat(relevance.threshold()).isEqualTo(0.15);
+        assertThat(relevance.threshold()).isEqualTo(0.30);
     }
 
     @Test
@@ -58,8 +58,15 @@ class RelevanceGateTest {
     }
 
     @Test
+    void highestOutOfScopeScoreFromGoldenSetIsRefused() {
+        // live calibration: best out-of-scope Cohere score was 0.148 (EC2 pricing), weakest in-scope 0.501
+        assertThat(gate.evaluate(reranked(chunk(1, 0.53, 0.148))).passed()).isFalse();
+        assertThat(gate.evaluate(reranked(chunk(1, 0.68, 0.501))).passed()).isTrue();
+    }
+
+    @Test
     void scoreEqualToThresholdPasses() {
-        assertThat(gate.evaluate(reranked(chunk(1, 0.5, 0.15))).passed()).isTrue();
+        assertThat(gate.evaluate(reranked(chunk(1, 0.5, 0.30))).passed()).isTrue();
     }
 
     @Test

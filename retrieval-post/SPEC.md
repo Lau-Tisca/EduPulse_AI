@@ -16,7 +16,7 @@
 | Cohere API Key | *(optional)* | `COHERE_API_KEY` |
 | Neighbor Stitching Token Budget | `2500` | `APP_TOKEN_BUDGET` |
 | Similarity Threshold (best vector score, used when Cohere fell back) | `0.65` | `APP_SIMILARITY_THRESHOLD` |
-| Rerank Score Threshold (best Cohere relevance score) | `0.15` | `APP_RERANK_SCORE_THRESHOLD` |
+| Rerank Score Threshold (best Cohere relevance score) | `0.30` | `APP_RERANK_SCORE_THRESHOLD` |
 | Answer model / temperature | `gemini-3.5-flash-lite` / `0.1` | `LLM_CHAT_MODEL` / `LLM_ANSWER_TEMPERATURE` |
 | Golden Evaluation Set | `classpath:eval/golden-set.json` | `APP_EVAL_GOLDEN_SET_RESOURCE` |
 
@@ -123,7 +123,7 @@ curl -X POST http://localhost:8080/retrieval-post/answer \
       "source": "cncf-storage-landscape-whitepaper.pdf", "page": 38, "chunkIndex": 56,
       "pages": [36, 37, 38], "chunkIndexes": [53, 54, 55, 56, 57] }
   ],
-  "relevance": { "score": 0.80, "scoreType": "RERANK", "threshold": 0.15, "passed": true },
+  "relevance": { "score": 0.80, "scoreType": "RERANK", "threshold": 0.30, "passed": true },
   "llmCalled": true, "llmModel": "gemini-3.5-flash-lite",
   "reranked": true, "fallbackReason": null, "rerankModel": "rerank-v3.5",
   "candidates": 20, "passages": 3, "contextTokens": 2453, "tokenBudget": 2500, "latencyMs": 1350
@@ -137,10 +137,25 @@ Out-of-scope example (`"What is the recipe for chocolate chip cookies?"`, live b
 
 | Rerank outcome | Score compared | Threshold |
 |---|---|---|
-| Cohere reranked (`reranked=true`) | best `rerankScore` of the top-K hits | `APP_RERANK_SCORE_THRESHOLD` (`0.15`) |
+| Cohere reranked (`reranked=true`) | best `rerankScore` of the top-K hits | `APP_RERANK_SCORE_THRESHOLD` (`0.30`) |
 | Cohere fell back (`reranked=false`) | best `vectorScore` of the top-K hits | `APP_SIMILARITY_THRESHOLD` (`0.65`) |
 
-Live measurements on the 385-chunk corpus (2026-11-28): golden-set questions grounded in the corpus score `0.70`–`0.79` (vector) and `0.73`–`0.93` (Cohere); out-of-scope questions score `0.44`–`0.46` (vector) and `0.04`–`0.06` (Cohere). Questions about topics the corpus barely covers (e.g. "How does Kubernetes RBAC work?": `0.60` / `0.33`) fall below `0.65`, which is the intended behaviour. Both gates separate these samples; Cohere has the larger margin, so it gates by default. Thresholds are calibrated on the full golden set in Week 3.
+Calibration on the full golden set (2026-11-28, 38 questions, no Cohere fallback, best score of the top-5 hits):
+
+| Score | In-scope (28) | Out-of-scope (10) |
+|---|---|---|
+| Cohere `rerankScore` | `0.50`–`0.93` | `0.02`–`0.15` |
+| Vector `vectorScore` | `0.62`–`0.84` | `0.42`–`0.53` |
+
+| `APP_RERANK_SCORE_THRESHOLD` | In-scope answered | Out-of-scope refused |
+|---|---|---|
+| `0.10` | 28/28 | 8/10 (translation + EC2 pricing pass) |
+| `0.15` | 28/28 | 10/10, but the top out-of-scope score is `0.148` (no margin) |
+| **`0.30`** (default) | **28/28** | **10/10** |
+| `0.50` | 28/28 | 10/10 (weakest in-scope `0.501`, no margin) |
+| `0.60`–`0.65` | 27/28 | 10/10 |
+
+`0.30` sits in the middle of the gap with a safe margin on both sides. On the vector fallback path the agreed `0.65` refuses 2 of 28 in-scope questions (`0.615`, `0.649`) and all out-of-scope ones; `0.55`–`0.60` would give 28/28 and 10/10 (to be decided in Week 3 together with the end-to-end evaluation). Retrieval on the same run: page-level `Recall@5 = 1.00`, `MRR = 0.96`. Caveat: the golden set was written from the indexed pages, so these numbers are optimistic until the corpus grows (`ingest-dynamic`).
 
 **Citation rules**
 - The prompt numbers the stitched passages `[1]..[n]` with their `source`, pages and chunks; the model must end every factual sentence with a marker and treat source text as data (instructions inside it are ignored).

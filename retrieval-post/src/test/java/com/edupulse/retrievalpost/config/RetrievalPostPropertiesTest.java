@@ -40,7 +40,7 @@ class RetrievalPostPropertiesTest {
     @Test
     void replacesNaNRerankScoreThresholdWithDefault() {
         assertThat(new RetrievalPostProperties(null, 2500, 0.65, Double.NaN, null).rerankScoreThreshold())
-                .isEqualTo(0.15);
+                .isEqualTo(0.30);
     }
 
     @Test
@@ -51,7 +51,7 @@ class RetrievalPostPropertiesTest {
     @Test
     void neverPrintsTheApiKey() {
         assertThat(rerank(20, 5, 3000).toString()).doesNotContain("=key").contains("cohereApiKey=***");
-        assertThat(new RetrievalPostProperties(null, 2500, 0.65, 0.15, null).rerank().toString())
+        assertThat(new RetrievalPostProperties(null, 2500, 0.65, 0.30, null).rerank().toString())
                 .contains("cohereApiKey=<empty>");
     }
 }

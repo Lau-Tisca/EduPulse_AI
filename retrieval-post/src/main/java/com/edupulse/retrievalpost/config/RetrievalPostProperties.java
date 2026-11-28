@@ -21,7 +21,7 @@ public record RetrievalPostProperties(
 
     public static final int DEFAULT_TOKEN_BUDGET = 2500;
     public static final double DEFAULT_SIMILARITY_THRESHOLD = 0.65;
-    public static final double DEFAULT_RERANK_SCORE_THRESHOLD = 0.15;
+    public static final double DEFAULT_RERANK_SCORE_THRESHOLD = 0.30;
 
     public RetrievalPostProperties {
         if (rerank == null) {
