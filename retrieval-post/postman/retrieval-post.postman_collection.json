@@ -286,7 +286,7 @@
                   "pm.test('answer is exactly the refusal string', () => pm.expect(body.answer).to.eql('I don’t know.'));",
                   "pm.test('refused with a reason and no citations', () => {",
                   "  pm.expect(body.refused).to.eql(true);",
-                  "  pm.expect(['NO_CONTEXT', 'BELOW_THRESHOLD', 'MODEL_DECLINED', 'UNCITED']).to.include(body.refusalReason);",
+                  "  pm.expect(['NO_CONTEXT', 'BELOW_THRESHOLD', 'MODEL_DECLINED', 'UNCITED', 'TOO_LONG']).to.include(body.refusalReason);",
                   "  pm.expect(body.citations).to.be.an('array').that.is.empty;",
                   "});"
                 ]

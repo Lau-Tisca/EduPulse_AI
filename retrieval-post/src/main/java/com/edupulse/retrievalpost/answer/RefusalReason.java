@@ -10,6 +10,11 @@ public enum RefusalReason {
     BELOW_THRESHOLD,
     /** The model itself said the sources do not contain the answer. */
     MODEL_DECLINED,
-    /** The model answered without a single valid citation; an uncited answer is never returned. */
-    UNCITED
+    /**
+     * At least one factual sentence of the model answer has no valid citation (or the answer has none at all);
+     * a partially uncited answer is never returned.
+     */
+    UNCITED,
+    /** The model answer exceeded the maximum length; it is refused instead of being truncated. */
+    TOO_LONG
 }

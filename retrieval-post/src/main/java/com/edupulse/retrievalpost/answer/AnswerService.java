@@ -16,7 +16,9 @@ import org.springframework.stereotype.Service;
  *   <li>Retrieve, rerank and stitch the context ({@link RetrievalPipeline#context(String)}).</li>
  *   <li>Relevance gate: no context or best score below threshold → exact {@code "I don’t know."}, no LLM call.</li>
  *   <li>Generate with numbered sources; keep only valid {@code [n]} markers.</li>
- *   <li>An answer without a single valid citation, or a model refusal, becomes exact {@code "I don’t know."}.</li>
+ *   <li>A model refusal, an answer longer than {@link CitationExtractor#MAX_ANSWER_CHARS}, or an answer with any
+ *       factual sentence lacking a valid citation ({@link CitationCoverage}) becomes exact {@code "I don’t know."}.
+ *       </li>
  * </ol>
  */
 @Service
@@ -32,17 +34,20 @@ public class AnswerService {
     private final AnswerPromptBuilder promptBuilder;
     private final AnswerGenerator generator;
     private final CitationExtractor citationExtractor;
+    private final CitationCoverage citationCoverage;
 
     public AnswerService(RetrievalPipeline pipeline,
                          RelevanceGate relevanceGate,
                          AnswerPromptBuilder promptBuilder,
                          AnswerGenerator generator,
-                         CitationExtractor citationExtractor) {
+                         CitationExtractor citationExtractor,
+                         CitationCoverage citationCoverage) {
         this.pipeline = pipeline;
         this.relevanceGate = relevanceGate;
         this.promptBuilder = promptBuilder;
         this.generator = generator;
         this.citationExtractor = citationExtractor;
+        this.citationCoverage = citationCoverage;
     }
 
     public AnswerResult answer(String query) {
@@ -59,6 +64,11 @@ public class AnswerService {
         }
 
         String raw = generator.generate(promptBuilder.build(query, passages));
+        if (raw.length() > CitationExtractor.MAX_ANSWER_CHARS) {
+            log.warn("Model answer too long ({} chars > {}); returning refusal instead of truncating",
+                    raw.length(), CitationExtractor.MAX_ANSWER_CHARS);
+            return refuse(query, RefusalReason.TOO_LONG, relevance, retrieved, true, startedAt);
+        }
         CitationExtractor.Extraction extraction = citationExtractor.extract(raw, passages.size());
         if (extraction.invalidMarkers() > 0) {
             log.warn("Removed {} citation marker(s) pointing to no source (sources={})",
@@ -69,6 +79,12 @@ public class AnswerService {
         }
         if (extraction.citedIds().isEmpty()) {
             log.warn("Model answer had no valid citation; returning refusal instead (answerChars={})", raw.length());
+            return refuse(query, RefusalReason.UNCITED, relevance, retrieved, true, startedAt);
+        }
+        List<String> uncited = citationCoverage.uncitedSentences(extraction.text());
+        if (!uncited.isEmpty()) {
+            log.warn("Model answer has {} factual sentence(s) without a citation; returning refusal instead "
+                    + "(first: \"{}\")", uncited.size(), abbreviate(uncited.getFirst()));
             return refuse(query, RefusalReason.UNCITED, relevance, retrieved, true, startedAt);
         }
 
@@ -98,6 +114,10 @@ public class AnswerService {
                 .replace('’', '\'').replace('‘', '\'').replace('`', '\'').replace('´', '\'')
                 .trim().toLowerCase(Locale.ROOT);
         return normalized.startsWith("i don't know") || normalized.startsWith("i do not know");
+    }
+
+    private static String abbreviate(String text) {
+        return text.length() <= 120 ? text : text.substring(0, 117) + "...";
     }
 
     private static long elapsedMs(long startedAt) {

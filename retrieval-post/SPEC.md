@@ -160,6 +160,8 @@ Calibration on the full golden set (2026-11-28, 38 questions, no Cohere fallback
 **Citation rules**
 - The prompt numbers the stitched passages `[1]..[n]` with their `source`, pages and chunks; the model must end every factual sentence with a marker and treat source text as data (instructions inside it are ignored).
 - `CitationExtractor` (ReDoS-safe, bounded regex) keeps only markers that point to a provided passage, rewrites `[1, 2]` as `[1][2]` and removes unknown ids (`WARN` log).
+- `CitationCoverage` requires a marker on **every factual sentence** (list items count as sentences; code-block lines, lead-ins ending with `:` and abbreviations such as `e.g.` are handled). A single uncited sentence makes the whole answer `UNCITED`.
+- Model answers longer than `8000` characters are refused (`TOO_LONG`), never truncated.
 - `citations` lists only the passages actually cited, in order of first mention. `page`/`chunkIndex` are those of the best-ranked reranked hit inside the passage; `pages`/`chunkIndexes` cover the whole stitched passage.
 
 **`refusalReason`** (answer is always exactly `"I don’t know."`, `citations` empty):
@@ -169,7 +171,8 @@ Calibration on the full golden set (2026-11-28, 38 questions, no Cohere fallback
 | `NO_CONTEXT` | no passage fits in the context | no |
 | `BELOW_THRESHOLD` | best score below its threshold | no |
 | `MODEL_DECLINED` | the model said it does not know (any apostrophe/case) | yes |
-| `UNCITED` | the model answered without a single valid citation — uncited answers are never returned | yes |
+| `UNCITED` | at least one factual sentence has no valid citation — partially cited answers are never returned | yes |
+| `TOO_LONG` | the model answer exceeded `8000` characters — refused instead of truncated | yes |
 
 - `400 Bad Request`: same validation as `/rerank` and `/context`.
 - `503 Service Unavailable`: vector search failed, or the chat model call failed / returned an empty answer (`"Answer generation is temporarily unavailable"`).

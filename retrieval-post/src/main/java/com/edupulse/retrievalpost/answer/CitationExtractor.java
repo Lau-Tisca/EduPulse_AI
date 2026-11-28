@@ -18,8 +18,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class CitationExtractor {
 
-    /** Upper bound on the text we scan; the model is asked for a short answer. */
-    static final int MAX_ANSWER_CHARS = 8000;
+    /**
+     * Longest model answer we accept. The model is asked for at most 6 sentences; anything longer is refused by
+     * {@link AnswerService} (never truncated, so no partially returned answer).
+     */
+    public static final int MAX_ANSWER_CHARS = 8000;
 
     private static final Pattern MARKER =
             Pattern.compile("\\[(\\d{1,3}(?:[ \\t]{0,3},[ \\t]{0,3}\\d{1,3}){0,19})]");
@@ -34,7 +37,7 @@ public class CitationExtractor {
         if (answer == null || answer.isBlank()) {
             return new Extraction("", List.of(), 0);
         }
-        String text = answer.length() > MAX_ANSWER_CHARS ? answer.substring(0, MAX_ANSWER_CHARS) : answer;
+        String text = answer;
         Set<Integer> cited = new LinkedHashSet<>();
         int invalid = 0;
         Matcher matcher = MARKER.matcher(text);

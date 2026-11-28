@@ -55,7 +55,7 @@ class GoldenSetTest {
     }
 
     @Test
-    void inScopeQuestionsPointToCorpusDocumentsAndPages() {
+    void inScopeQuestionsHaveRelevantPagesReferenceAnswerAndTopics() {
         Set<String> corpus = new HashSet<>();
         root.get("corpus").forEach(doc -> corpus.add(doc.asString()));
 
@@ -69,6 +69,12 @@ class GoldenSetTest {
                 r.get("pages").forEach(page -> assertThat(page.asInt()).isPositive());
             });
             assertThat(q.get("referenceAnswer").asString()).isNotBlank();
+            JsonNode topics = q.get("expectedTopics");
+            assertThat(topics).as("expectedTopics of %s", q.get("id")).isNotNull();
+            assertThat(topics.isArray() && !topics.isEmpty()).as("expectedTopics of %s is a non-empty array",
+                    q.get("id")).isTrue();
+            topics.forEach(topic -> assertThat(topic.isString() && !topic.asString().isBlank())
+                    .as("topic %s of %s is a non-blank string", topic, q.get("id")).isTrue());
         });
     }
 

@@ -39,7 +39,7 @@ class AnswerServiceTest {
         pipeline = mock(RetrievalPipeline.class);
         generator = mock(AnswerGenerator.class);
         service = new AnswerService(pipeline, new RelevanceGate(0.65, 0.30), new AnswerPromptBuilder(), generator,
-                new CitationExtractor());
+                new CitationExtractor(), new CitationCoverage());
     }
 
     private void retrieval(boolean reranked, Double rerankScore, Double vectorScore, StitchedPassage... passages) {
@@ -158,6 +158,54 @@ class AnswerServiceTest {
 
         assertThat(result.refusalReason()).isEqualTo(RefusalReason.UNCITED);
         assertThat(result.citations()).isEmpty();
+    }
+
+    @Test
+    void partiallyUncitedAnswerIsRefused() {
+        retrieval(true, 0.33, 0.60, RBAC);
+        when(generator.generate(any())).thenReturn(
+                "RBAC regulates access to resources [1]. It was invented in 1992 by a famous researcher.");
+
+        AnswerResult result = service.answer(QUERY);
+
+        assertThat(result.answer()).isEqualTo(AnswerService.I_DONT_KNOW);
+        assertThat(result.refusalReason()).isEqualTo(RefusalReason.UNCITED);
+        assertThat(result.citations()).isEmpty();
+    }
+
+    @Test
+    void sentenceWhoseOnlyMarkerIsInvalidMakesTheAnswerUncited() {
+        retrieval(true, 0.33, 0.60, RBAC);
+        when(generator.generate(any())).thenReturn("RBAC regulates access [1]. Roles live in etcd [5].");
+
+        assertThat(service.answer(QUERY).refusalReason()).isEqualTo(RefusalReason.UNCITED);
+    }
+
+    @Test
+    void overLongAnswerIsRefusedInsteadOfTruncated() {
+        retrieval(true, 0.33, 0.60, RBAC);
+        String longAnswer = "RBAC regulates access to resources [1]. ".repeat(250);
+        when(generator.generate(any())).thenReturn(longAnswer);
+
+        AnswerResult result = service.answer(QUERY);
+
+        assertThat(longAnswer.length()).isGreaterThan(CitationExtractor.MAX_ANSWER_CHARS);
+        assertThat(result.answer()).isEqualTo(AnswerService.I_DONT_KNOW);
+        assertThat(result.refusalReason()).isEqualTo(RefusalReason.TOO_LONG);
+        assertThat(result.llmCalled()).isTrue();
+    }
+
+    @Test
+    void answerAtTheLengthLimitIsAccepted() {
+        retrieval(true, 0.33, 0.60, RBAC);
+        String sentence = "RBAC regulates access to resources [1]. ";
+        String answer = sentence.repeat(CitationExtractor.MAX_ANSWER_CHARS / sentence.length()).strip();
+        when(generator.generate(any())).thenReturn(answer);
+
+        AnswerResult result = service.answer(QUERY);
+
+        assertThat(result.refused()).isFalse();
+        assertThat(result.citations()).hasSize(1);
     }
 
     @Test
