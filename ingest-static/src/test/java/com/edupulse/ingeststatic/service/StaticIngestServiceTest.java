@@ -135,6 +135,23 @@ class StaticIngestServiceTest {
     }
 
     @Test
+    void skipsStaticOverwriteWhenDocumentIsAlreadyActiveOrDynamicallyVersioned() throws IOException {
+        byte[] pdfBytes = createMultiColumnAndTablePdf();
+        when(checksumRepository.hasActiveIndexedVersion("k8s-architecture-guide")).thenReturn(true);
+
+        StaticIngestItemResult result = staticIngestService.ingestBytes(
+                pdfBytes,
+                "k8s-architecture-guide.pdf",
+                "k8s-architecture-guide"
+        );
+
+        assertThat(result.status()).isEqualTo(StaticIngestItemResult.STATUS_SKIPPED);
+        assertThat(result.chunksCreated()).isZero();
+        verify(checksumRepository, never()).tryClaim(anyString(), anyString());
+        verify(vectorStore, never()).add(anyList());
+    }
+
+    @Test
     void ingestsAllPdfsInResourcesDirectory() throws IOException {
         Files.write(tempDir.resolve("doc-a.pdf"), createMultiColumnAndTablePdf());
         Files.write(tempDir.resolve("doc-b.pdf"), createMultiColumnAndTablePdf());
@@ -212,6 +229,27 @@ class StaticIngestServiceTest {
         String cleaned = parser.normalizeLayoutText("Kubernetes\u0000\u0007   Security\r\n\r\n\r\nWhitepaper\u0000");
         assertThat(cleaned).isEqualTo("Kubernetes Security\n\nWhitepaper");
         assertThat(cleaned).doesNotContain("\u0000");
+    }
+
+    @Test
+    void chunkerPreservesTailTokensOnFinalChunkWithOverlap() {
+        StructureAwareChunker chunker = new StructureAwareChunker(new IngestStaticProperties(64, 16, tempDir.toString()));
+        StringBuilder body = new StringBuilder();
+        for (int i = 1; i <= 95; i++) {
+            body.append("Kubernetes scheduler binding step ").append(i).append(". ");
+        }
+        body.append("FINAL_STATIC_TAIL_MARKER.");
+
+        List<Document> chunks = chunker.chunk(
+                List.of(new Document(body.toString(), java.util.Map.of("page", 1))),
+                "k8s-sched",
+                "k8s-sched.pdf",
+                "sha-1",
+                1
+        );
+
+        assertThat(chunks.size()).isGreaterThanOrEqualTo(3);
+        assertThat(chunks.getLast().getText()).contains("FINAL_STATIC_TAIL_MARKER.");
     }
 
     private byte[] createMultiColumnAndTablePdf() throws IOException {

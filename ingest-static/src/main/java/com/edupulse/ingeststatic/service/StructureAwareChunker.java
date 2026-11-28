@@ -34,8 +34,11 @@ public class StructureAwareChunker {
             String checksum,
             int version
     ) {
+        // Split using (chunkSize - chunkOverlap) so prepending overlap keeps every chunk within
+        // chunkSize without truncating tail tokens from the final chunk of a page/document.
+        int baseChunkSize = Math.max(1, properties.chunkSize() - properties.chunkOverlap());
         TokenTextSplitter splitter = TokenTextSplitter.builder()
-                .withChunkSize(properties.chunkSize())
+                .withChunkSize(baseChunkSize)
                 .withMinChunkSizeChars(1)
                 .withMinChunkLengthToEmbed(1)
                 .withKeepSeparator(true)
