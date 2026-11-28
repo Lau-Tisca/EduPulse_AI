@@ -50,6 +50,8 @@ class JdbcVectorStoreChecksumRepositoryTest {
 
     @Test
     void tryClaimRefusesOverwriteWhenDynamicOrActiveVersionAlreadyExists() {
+        when(jdbcTemplate.queryForObject(contains("to_regclass('dynamic_ingest_state')"), eq(Boolean.class)))
+                .thenReturn(Boolean.FALSE);
         when(jdbcTemplate.queryForObject(contains("FROM vector_store v"), eq(Integer.class), eq("k8s-guide")))
                 .thenReturn(1);
 
@@ -59,11 +61,24 @@ class JdbcVectorStoreChecksumRepositoryTest {
     }
 
     @Test
-    void deleteByDocIdAndChecksumOnlyDeletesVersion1MatchingChecksum() {
+    void tryClaimTreatsInFlightDynamicClaimAsBusyAndOnlyDeletesStaticRowsOnClaim() {
+        when(jdbcTemplate.queryForObject(contains("to_regclass('dynamic_ingest_state')"), eq(Boolean.class)))
+                .thenReturn(Boolean.TRUE);
+        when(jdbcTemplate.queryForObject(contains("FROM dynamic_ingest_state"), eq(Integer.class), eq("in-flight-pdf")))
+                .thenReturn(1);
+
+        assertThat(repository.hasActiveIndexedVersion("in-flight-pdf")).isTrue();
+        assertThat(repository.tryClaim("in-flight-pdf", "sha-1")).isFalse();
+        verify(jdbcTemplate, never()).update(contains("DELETE FROM vector_store"), anyString());
+    }
+
+    @Test
+    void deleteByDocIdAndChecksumOnlyDeletesVersion1StaticRowsMatchingChecksum() {
         repository.deleteByDocIdAndChecksum("k8s-guide", "sha-v1");
 
         verify(jdbcTemplate).update(
                 argThat((String sql) -> sql.contains("AND metadata->>'version' = '1'")
+                        && sql.contains("AND metadata->>'is_latest' = 'true'")
                         && sql.contains("AND metadata->>'checksum' = ?")),
                 eq("k8s-guide"),
                 eq("sha-v1")
