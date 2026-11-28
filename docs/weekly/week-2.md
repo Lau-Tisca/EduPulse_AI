@@ -45,6 +45,52 @@
 ---
 
 ## Antonio — Branch: `feat/retrieval-post`
-- **Done:** *(pending Week 2 update)*
-- **In Progress:** Story 4 Task 3 (mandatory citations + `"I don’t know."` fallback) and `golden-set.json` preparation.
-- **Blockers:** Official Kubernetes docs corpus via `ingest-dynamic` (unblocked once `feat/ingest-dynamic` merges).
+- **Done:**
+  - **Story 4 — Task 3 (Mandatory citations & `"I don’t know."` fallback), merged in PR #6:**
+    - New endpoint `POST /retrieval-post/answer`: vector search → Cohere rerank → neighbor stitching (`/context`) → relevance gate → grounded answer generated with `gemini-3.5-flash-lite` (`LLM_ANSWER_TEMPERATURE=0.1`).
+    - **Mandatory citations:**
+      - The prompt numbers the stitched passages `[1]..[n]`, and every factual sentence must end with a marker.
+      - `CitationExtractor` (ReDoS-safe, bounded regex) keeps only markers that point to provided passages.
+      - `CitationCoverage` requires a marker on **every** factual sentence; a partially cited answer is never returned.
+      - `citations[]` resolves each marker to `docId`, `source`, `page`, `chunkIndex` (page and chunk of the best-ranked hit) plus the stitched `pages` / `chunkIndexes`.
+    - **Exact `"I don’t know."`** with a `refusalReason`:
+      - `NO_CONTEXT` / `BELOW_THRESHOLD`: the LLM is not called.
+      - `MODEL_DECLINED`: the model said it does not know.
+      - `UNCITED`: at least one sentence has no valid citation.
+      - `TOO_LONG`: the answer exceeds 8000 chars; it is refused, never truncated.
+      - Errors: `400` on invalid input, `503` if vector search or the LLM call fails.
+    - **Relevance gate with separate thresholds,** because Cohere and cosine scores use different scales:
+      - `APP_RERANK_SCORE_THRESHOLD=0.30` (new) gates the best Cohere score.
+      - The agreed `APP_SIMILARITY_THRESHOLD=0.65` gates the best vector score, only when Cohere falls back.
+  - **Threshold calibration on all 38 golden questions (live, no Cohere fallback):**
+    - Score ranges:
+      - In-scope: Cohere `0.50`–`0.93`, vector `0.62`–`0.84`.
+      - Out-of-scope: Cohere `0.02`–`0.15`, vector `0.42`–`0.53`.
+    - `0.15` had no margin (best out-of-scope score `0.148`); `0.30` → 28/28 in-scope pass the gate, 10/10 out-of-scope refused.
+    - Correction to the Week 1 note: `0.65` is **not** too high for vector scores. The low Week 1 RBAC sample (`0.60`) came from a topic the corpus barely covers, not from the threshold.
+    - Page-level retrieval on the same run: `Recall@5 = 1.00`, `MRR = 0.96`. Optimistic, because the questions were written from the indexed pages.
+    - Live `/answer` run: 26/28 in-scope answered with citations, 10/10 out-of-scope refused (`BELOW_THRESHOLD`, no LLM call).
+  - **Golden set** `classpath:eval/golden-set.json`:
+    - 38 questions: 28 in-scope, grounded in the 4 indexed PDFs, and 10 out-of-scope (8 general + 2 near-domain: Terraform install, EC2 pricing).
+    - In-scope entries carry `relevant {docId, pages}` (pages verified against `vector_store` metadata), `referenceAnswer` and `expectedTopics`.
+    - `GoldenSetTest` validates the structure on every build.
+  - **Exported test reports** (professor's feedback from Week 1):
+    - `JsonTestReportListener` (JUnit Platform listener) writes every result to `retrieval-post/target/test-reports/retrieval-post-tests.json`; other modules can copy it.
+    - Postman collection `retrieval-post/postman/retrieval-post.postman_collection.json`: 12 requests and 34 assertions through `api-gateway` (health, `/rerank`, `/context`, `/answer` cited and refused cases, `400` validation). Runs headless with `npx newman ... -r cli,json` and exports JSON.
+  - **Tests:** `mvn test -pl retrieval-post` → `125/125` passing; Newman `34/34` passing on the live Docker stack.
+  - **Reviews:**
+    - Addressed Copilot's review on PR #6: per-sentence citation coverage, `TOO_LONG` instead of truncation, `expectedTopics` validation.
+    - Reviewed Laurențiu's PR #5 (`ingest-dynamic`). Found 3 important issues; all were fixed before merge and verified locally (`ingest-static` 21/21, `ingest-dynamic` 102/102):
+      - a static ↔ watcher v1 race duplicating chunks;
+      - the watcher retrying failing files every 30 s with no backoff;
+      - the final chunk losing up to 64 tail tokens.
+- **In Progress / To Do (Week 3):**
+  - **Task 4 — Evaluation harness:**
+    - Runner over `golden-set.json` reporting `Recall@5`, `MRR`, `Faithfulness` and out-of-scope refusal accuracy against the gates (`>= 0.80` / `>= 0.70` / `>= 0.90`), exported as JSON.
+    - Calls must be paced for the Cohere trial limit (~10 req/min).
+  - **Prompt tuning:** the 2 in-scope refusals (`kubectl-002`, `kubectl-006`) were command-only answers without any `[n]` marker.
+  - **Re-calibrate thresholds after `ingest-dynamic` adds kubernetes.io docs** (the corpus changes, so the scores will too). Decide `APP_SIMILARITY_THRESHOLD`: vector `0.65` refuses 2/28 in-scope questions (`0.615`, `0.649`), while `0.55`–`0.60` would score 28/28 and 10/10.
+  - **Agree the candidate contract with Alex** (`retrieval-pre` fused candidates → `retrieval-post`) for end-to-end integration through `api-gateway`.
+- **Blockers / Risks:**
+  - The Cohere trial key rate-limits bursts (~10 req/min); when it trips, reranking falls back to vector order and the vector threshold applies.
+  - The golden set covers only the 4 static PDFs; questions should be extended once the official Kubernetes docs are ingested.
