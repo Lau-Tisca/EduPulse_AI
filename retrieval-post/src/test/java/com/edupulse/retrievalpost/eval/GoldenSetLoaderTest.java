@@ -58,6 +58,17 @@ class GoldenSetLoaderTest {
     }
 
     @Test
+    void everyRelevanceLabelMustHaveADocIdAndPositivePages() {
+        assertThatThrownBy(() -> load("classpath:eval/invalid-label-golden-set.json"))
+                .isInstanceOf(GoldenSetException.class)
+                .hasMessageContaining("invalid relevance label")
+                .hasMessageContaining("in-001");
+        assertThatThrownBy(() -> load("classpath:eval/non-positive-page-golden-set.json"))
+                .isInstanceOf(GoldenSetException.class)
+                .hasMessageContaining("in-002");
+    }
+
+    @Test
     void duplicateIdsFail() {
         assertThatThrownBy(() -> load("classpath:eval/duplicate-id-golden-set.json"))
                 .isInstanceOf(GoldenSetException.class)

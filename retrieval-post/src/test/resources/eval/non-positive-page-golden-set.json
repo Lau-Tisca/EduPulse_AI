@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "questions": [
+    {
+      "id": "in-002",
+      "question": "How do I scale a deployment?",
+      "inScope": true,
+      "relevant": [{ "docId": "kubectl-quick-reference", "pages": [9, 0] }]
+    }
+  ]
+}

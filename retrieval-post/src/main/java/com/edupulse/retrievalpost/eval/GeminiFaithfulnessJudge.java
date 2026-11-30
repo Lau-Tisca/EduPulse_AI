@@ -116,6 +116,13 @@ public class GeminiFaithfulnessJudge implements FaithfulnessJudge {
         int supported = 0;
         List<String> unsupported = new ArrayList<>();
         for (JsonNode claim : claims) {
+            if (claim == null || !claim.isObject()) {
+                throw new FaithfulnessJudgeException("Faithfulness judge claim is not an object");
+            }
+            JsonNode claimText = claim.get("claim");
+            if (claimText == null || !claimText.isString() || claimText.asString().isBlank()) {
+                throw new FaithfulnessJudgeException("Faithfulness judge claim without a non-blank 'claim' text");
+            }
             JsonNode flag = claim.get("supported");
             if (flag == null || !flag.isBoolean()) {
                 throw new FaithfulnessJudgeException("Faithfulness judge claim without a boolean 'supported'");
@@ -123,8 +130,7 @@ public class GeminiFaithfulnessJudge implements FaithfulnessJudge {
             if (flag.booleanValue()) {
                 supported++;
             } else {
-                JsonNode claimText = claim.get("claim");
-                unsupported.add(claimText != null && claimText.isString() ? claimText.asString() : "");
+                unsupported.add(claimText.asString().trim());
             }
         }
         return new Verdict(claims.size(), supported, unsupported);

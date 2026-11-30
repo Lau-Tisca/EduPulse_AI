@@ -178,6 +178,7 @@ services:
       APP_RERANK_SCORE_THRESHOLD: ${APP_RERANK_SCORE_THRESHOLD:-0.30}
       LLM_ANSWER_TEMPERATURE: ${LLM_ANSWER_TEMPERATURE:-0.1}
       APP_EVAL_GOLDEN_SET_RESOURCE: ${APP_EVAL_GOLDEN_SET_RESOURCE:-classpath:eval/golden-set.json}
+      APP_EVAL_DELAY_MS: ${APP_EVAL_DELAY_MS:-0}
     networks:
       - edupulse-net
     healthcheck:

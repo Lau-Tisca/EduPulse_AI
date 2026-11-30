@@ -42,5 +42,6 @@
   - **Unified Postman collection (#7, Folder 3):** replaced the evaluation placeholder with 2 live requests: unknown question id (`400`) and the full golden-set run asserting the three gates, `errors == 0` and `10/10` exact refusals.
 - **In Progress:**
   - Week 3 E2E request in Folder 3 (`retrieval-pre` → `retrieval-post`): waits for PR #9 (`POST /retrieval-pre/query/expand`) and an agreed candidate contract with Alex.
+  - PR #10 Copilot review fixes: the judge rejects claims without text, the golden-set loader validates every relevance label (doc id and pages >= 1), and `docker-compose.yml` now passes `APP_EVAL_DELAY_MS` to `retrieval-post` (one line in the `retrieval-post` block; Laurențiu to confirm). With the Cohere trial key, `APP_EVAL_DELAY_MS=6000` in `.env` avoids the `429` fallbacks.
 - **Blockers:**
-  - `docker-compose.yml` (owned by Laurențiu) does not pass `APP_EVAL_DELAY_MS` to `retrieval-post` yet. The default `0` works; with the Cohere trial key, `6000` would avoid the `429` fallbacks.
+  - None.

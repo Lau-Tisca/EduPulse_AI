@@ -17,8 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Loads the golden set from {@code APP_EVAL_GOLDEN_SET_RESOURCE} (default {@code classpath:eval/golden-set.json})
- * and checks what the metrics rely on: non-empty unique ids and questions, and relevance labels for every in-scope
- * question. The file is read on every run, so a broken file fails the run instead of the service startup.
+ * and checks what the metrics rely on: non-empty unique ids and questions, and valid relevance labels (doc id and
+ * positive pages) on every in-scope question. The file is read on every run, so a broken file fails the run instead of the service startup.
  */
 @Component
 public class GoldenSetLoader {
@@ -78,9 +78,22 @@ public class GoldenSetLoader {
             if (!ids.add(question.id())) {
                 throw new GoldenSetException("Duplicate golden question id: " + question.id());
             }
-            if (question.inScope() && question.relevant().stream()
-                    .noneMatch(r -> r != null && !isBlank(r.docId()) && !r.pages().isEmpty())) {
-                throw new GoldenSetException("In-scope golden question has no relevant pages: " + question.id());
+            if (question.inScope()) {
+                validateRelevant(question);
+            }
+        }
+    }
+
+    /** Every label must be usable by {@link RetrievalMetrics}: a doc id and at least one positive 1-based page. */
+    private static void validateRelevant(GoldenSet.Question question) {
+        if (question.relevant().isEmpty()) {
+            throw new GoldenSetException("In-scope golden question has no relevant pages: " + question.id());
+        }
+        for (GoldenSet.Relevant relevant : question.relevant()) {
+            if (relevant == null || isBlank(relevant.docId()) || relevant.pages().isEmpty()
+                    || relevant.pages().stream().anyMatch(page -> page == null || page < 1)) {
+                throw new GoldenSetException("In-scope golden question has an invalid relevance label "
+                        + "(blank docId, no pages or a page < 1): " + question.id());
             }
         }
     }

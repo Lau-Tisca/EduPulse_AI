@@ -70,6 +70,10 @@ class GeminiFaithfulnessJudgeTest {
             "I think the answer is faithful.",
             "{\"claims\": []}",
             "{\"claims\": [{\"claim\": \"x\", \"supported\": \"yes\"}]}",
+            "{\"claims\": [{\"supported\": true}]}",
+            "{\"claims\": [{\"claim\": \"  \", \"supported\": true}]}",
+            "{\"claims\": [{\"claim\": 42, \"supported\": false}]}",
+            "{\"claims\": [\"kubectl rollout undo\"]}",
             "{\"claims\": [{\"claim\": \"x\", \"supported\": true}"
     })
     void unusableVerdictsAreRejected(String text) {
