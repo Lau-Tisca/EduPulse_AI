@@ -1,0 +1,30 @@
+{
+  "version": 7,
+  "description": "Small golden set used by EvaluationServiceTest.",
+  "corpus": ["kubectl-quick-reference"],
+  "questions": [
+    {
+      "id": "in-001",
+      "question": "How do I roll back a deployment?",
+      "inScope": true,
+      "relevant": [{ "docId": "kubectl-quick-reference", "pages": [7] }],
+      "referenceAnswer": "kubectl rollout undo",
+      "expectedTopics": ["rollout undo", "to-revision"]
+    },
+    {
+      "id": "in-002",
+      "question": "How do I scale a deployment?",
+      "inScope": true,
+      "relevant": [{ "docId": "kubectl-quick-reference", "pages": [9, 10] }],
+      "referenceAnswer": "kubectl scale",
+      "expectedTopics": ["kubectl scale"]
+    },
+    {
+      "id": "oos-001",
+      "question": "What is the recipe for chocolate chip cookies?",
+      "inScope": false,
+      "category": "general",
+      "expectedAnswer": "I don’t know."
+    }
+  ]
+}

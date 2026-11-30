@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "questions": [
+    {
+      "id": "in-001",
+      "question": "How do I roll back a deployment?",
+      "inScope": true,
+      "relevant": [
+        { "docId": "kubectl-quick-reference", "pages": [7] },
+        { "docId": " ", "pages": [8] }
+      ]
+    }
+  ]
+}

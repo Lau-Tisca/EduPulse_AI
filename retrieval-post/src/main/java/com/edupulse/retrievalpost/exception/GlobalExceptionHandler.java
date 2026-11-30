@@ -1,6 +1,8 @@
 package com.edupulse.retrievalpost.exception;
 
 import com.edupulse.retrievalpost.answer.AnswerGenerationException;
+import com.edupulse.retrievalpost.eval.EvaluationInProgressException;
+import com.edupulse.retrievalpost.eval.GoldenSetException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -25,7 +27,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
-                "Request body must be JSON like {\"query\": \"...\"}");
+                "Request body is not valid JSON");
     }
 
     @ExceptionHandler(CandidateRetrievalException.class)
@@ -40,5 +42,17 @@ public class GlobalExceptionHandler {
         log.error("Answer generation failed", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "Answer generation is temporarily unavailable");
+    }
+
+    @ExceptionHandler(EvaluationInProgressException.class)
+    public ProblemDetail handleEvaluationInProgress(EvaluationInProgressException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(GoldenSetException.class)
+    public ProblemDetail handleGoldenSetFailure(GoldenSetException ex) {
+        log.error("Golden set could not be loaded", ex);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
+                "Golden set could not be loaded");
     }
 }

@@ -57,3 +57,4 @@ app:
   rerank-score-threshold: ${APP_RERANK_SCORE_THRESHOLD:0.30}
   eval:
     golden-set-resource: ${APP_EVAL_GOLDEN_SET_RESOURCE:classpath:eval/golden-set.json}
+    delay-ms: ${APP_EVAL_DELAY_MS:0}
