@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
@@ -90,9 +91,9 @@ public class CandidateRetriever {
         }
 
         List<Document> documents = toDocuments(expanded.results());
-        log.info("Candidates from retrieval-pre: candidates={}, queries={}, multiQueryFallback={}, topVectorScore={}",
+        log.info("Candidates from retrieval-pre: candidates={}, queries={}, multiQueryFallback={}, maxVectorScore={}",
                 documents.size(), expanded.retrievalQueries() == null ? 0 : expanded.retrievalQueries().size(),
-                expanded.multiQueryFallback(), documents.isEmpty() ? null : documents.getFirst().getScore());
+                expanded.multiQueryFallback(), maxScore(documents));
         return new CandidateSet(documents, CandidateSource.RETRIEVAL_PRE, null, expanded.expandedQuery(),
                 expanded.retrievalQueries(), expanded.multiQueryFallback());
     }
@@ -125,6 +126,18 @@ public class CandidateRetriever {
         log.info("Vector candidates retrieved: topN={}, found={}, topScore={}, latencyMs={}",
                 topN, candidates.size(), candidates.isEmpty() ? null : candidates.getFirst().getScore(), latencyMs);
         return candidates;
+    }
+
+    /**
+     * Highest non-null score among the documents, or {@code null} if none has one. RRF order is not score order,
+     * so the first document's score is not necessarily the best.
+     */
+    static Double maxScore(List<Document> documents) {
+        return documents.stream()
+                .map(Document::getScore)
+                .filter(Objects::nonNull)
+                .max(Double::compare)
+                .orElse(null);
     }
 
     /**

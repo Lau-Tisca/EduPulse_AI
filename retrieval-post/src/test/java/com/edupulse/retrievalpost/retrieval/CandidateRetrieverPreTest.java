@@ -136,4 +136,20 @@ class CandidateRetrieverPreTest {
         assertThat(documents).extracting(Document::getId).containsExactly("ok");
         assertThat(documents.getFirst().getMetadata()).containsOnlyKeys("doc_id");
     }
+
+    @Test
+    void maxScoreIsTheHighestCosineScoreNotTheFirstInRrfOrder() {
+        List<Document> rrfOrdered = List.of(
+                Document.builder().id("a").text("t").score(0.61).build(),
+                Document.builder().id("b").text("t").build(),
+                Document.builder().id("c").text("t").score(0.84).build());
+
+        assertThat(CandidateRetriever.maxScore(rrfOrdered)).isEqualTo(0.84);
+    }
+
+    @Test
+    void maxScoreIsNullWhenNoDocumentHasAScore() {
+        assertThat(CandidateRetriever.maxScore(List.of())).isNull();
+        assertThat(CandidateRetriever.maxScore(List.of(Document.builder().id("a").text("t").build()))).isNull();
+    }
 }
