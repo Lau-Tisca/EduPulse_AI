@@ -50,7 +50,7 @@
       - If retrieval-pre is unreachable and no filters were sent, `retrieval-post` falls back to direct vector search (`RETRIEVAL_PRE_UNAVAILABLE`; internal details only in the log).
       - With filters, the request gets `503` instead of ignoring them.
       - Connect timeout is capped at 1 s.
-    - New variables: `APP_RETRIEVAL_PRE_ENABLED`, `APP_RETRIEVAL_PRE_SERVICE_ID`, `APP_RETRIEVAL_PRE_URL`, `APP_RETRIEVAL_PRE_TIMEOUT_MS` (two of them passed in `docker-compose.yml`, `retrieval-post` block).
+    - New variables: `APP_RETRIEVAL_PRE_ENABLED`, `APP_RETRIEVAL_PRE_SERVICE_ID`, `APP_RETRIEVAL_PRE_URL`, `APP_RETRIEVAL_PRE_TIMEOUT_MS` (`ENABLED`, `SERVICE_ID` and `TIMEOUT_MS` passed in `docker-compose.yml`, `retrieval-post` block; `URL` is for local runs only).
     - Verified live through `api-gateway`:
       - acronym query: `K8s` → `Kubernetes`, 4 fused queries, cited answer;
       - `doc_id` filter: only that document cited;
@@ -58,9 +58,16 @@
       - retrieval-pre stopped: unfiltered request falls back in 3.3 s, filtered request gets `503`.
   - **Evaluation on the full system** (38 questions, 257 s): `Recall@5 = 0.98`, `MRR = 0.95` (was `0.90` with direct vector search), `Faithfulness = 1.00`, 27/28 in-scope answered, 10/10 out-of-scope refused, 0 vector-search fallbacks, `passed = true`.
   - **Unified Postman collection, Folder 3:** replaced the E2E placeholder with 3 live requests (acronym query via retrieval-pre, `doc_id` filter, invalid filter `400`). No placeholders remain in the collection.
+  - **PR #10 Copilot review fixes (merged into `main`):** the judge rejects claims without text, the golden-set loader validates every relevance label (doc id and pages >= 1), and `docker-compose.yml` passes `APP_EVAL_DELAY_MS` to `retrieval-post`. With the Cohere trial key, `APP_EVAL_DELAY_MS=6000` in `.env` avoids the `429` fallbacks.
+  - **PR #11 Copilot review fixes:**
+    - `docker-compose.yml` passes `APP_RETRIEVAL_PRE_SERVICE_ID` to `retrieval-post`, and `.env.example` documents it.
+    - The retrieval-pre candidate log reports the highest cosine score (`maxVectorScore`) instead of the first candidate's score (RRF order is not score order).
+    - **Page filter applied to neighbor stitching:** filters are now also passed to neighbor stitching. With a `page` filter, only neighbors on a requested page are stitched, so `/context`, `/answer` and their citations stay inside the filter. `doc_id`, `version`, `source` and `is_latest` are the same for every chunk of a document version, so neighbors already satisfied them.
+    - Flagged but not changed: the "missing load balancer" finding. `spring-cloud-starter-loadbalancer` already comes in through `spring-cloud-starter-netflix-eureka-client` (checked with `mvn dependency:tree`).
+    - Tests added for each fix; the module suite passes (`mvn test -pl retrieval-post`, 192 tests).
 - **In Progress:**
-  - Threshold tuning: vector fallback threshold `0.65` vs `0.55`–`0.60`.
+  - Threshold tuning: vector fallback threshold `0.65` vs `0.55`–`0.60`. Also find out why 1 in-scope question is refused in the full-system run (27/28).
   - Demo section for `retrieval-post`.
-  - PR #10 Copilot review fixes: the judge rejects claims without text, the golden-set loader validates every relevance label (doc id and pages >= 1), and `docker-compose.yml` now passes `APP_EVAL_DELAY_MS` to `retrieval-post` (one line in the `retrieval-post` block; Laurențiu to confirm). With the Cohere trial key, `APP_EVAL_DELAY_MS=6000` in `.env` avoids the `429` fallbacks.
+  - PR #11 waiting for Laurențiu's review.
 - **Blockers:**
   - None.
