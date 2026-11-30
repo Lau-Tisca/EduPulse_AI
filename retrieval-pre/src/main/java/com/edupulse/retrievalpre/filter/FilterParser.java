@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
  * Turns the URL parameters into a {@link ValidatedFilter}.
  *
  * Format:
- *   ?source=kubectl-quick-reference      -> source EQ one value
+ *   ?doc_id=kubectl-quick-reference      -> doc_id EQ one value
  *   ?page=3,4                            -> page IN two values
  *   ?logic=OR                            -> how conditions are combined (default AND)
  *
@@ -21,7 +21,8 @@ public class FilterParser {
 
     private static final String LOGIC_PARAM = "logic";
     private static final int MAX_VALUES = 20;
-    private static final int MAX_VALUE_LENGTH = 200;
+    // Long enough for the HTTPS URLs that ingest-dynamic stores in "source".
+    static final int MAX_VALUE_LENGTH = 1024;
 
     // What we tell the client when something is wrong.
     private static final List<String> VALID_OPERATORS = List.of("EQ", "IN", "AND", "OR");

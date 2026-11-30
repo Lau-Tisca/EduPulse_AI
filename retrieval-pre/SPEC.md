@@ -42,6 +42,52 @@
 
 ---
 
+## Endpoints
+
+All paths below are relative to the service; through `api-gateway` (`:8080`) prefix them with `/retrieval-pre`.
+
+### `GET /filters/validate`
+Validates metadata filters sent as URL parameters and returns the parsed `ValidatedFilter`.
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `doc_id` | text | e.g. `kubectl-quick-reference` (no `.pdf`) |
+| `source` | text | file name (e.g. `kubectl-quick-reference.pdf`) or full HTTPS URL from `ingest-dynamic`; max `1024` chars per value |
+| `page` | integer | |
+| `version` | integer | |
+| `is_latest` | `true` / `false` | |
+| `logic` | `AND` (default) / `OR` | how the conditions are combined |
+
+- One value → `EQ`; comma-separated values (`page=3,4`) → `IN` (max `20` values).
+- No filter (or only `logic`) → default `is_latest == true`.
+- Invalid field, value, or logic → `400` with `message`, `validFields`, `validOperators`.
+
+```
+GET /retrieval-pre/filters/validate?doc_id=kubectl-quick-reference&page=3,4&logic=OR
+200 {"logic":"OR","conditions":[{"field":"doc_id","operator":"EQ","values":["kubectl-quick-reference"]},
+                                {"field":"page","operator":"IN","values":["3","4"]}]}
+```
+
+**Conversion to the pgvector filter** (`ValidatedFilter.toExpression()` → Spring AI `Filter.Expression`):
+- Values are typed before reaching pgvector's JSONB metadata: `is_latest` → `Boolean`, `page` / `version` → `Integer`, others stay `String` (otherwise `"true"` ≠ `true` and `"2"` ≠ `2` match nothing).
+- If the client sets neither `is_latest` nor `version`, the client filter is grouped and wrapped with an outer `AND is_latest == true`, so stale versions from `ingest-dynamic` are excluded:
+  `(doc_id == "kubectl-quick-reference" || page IN [3,4]) && is_latest == true`.
+  The response of `/filters/validate` still lists only the client's conditions.
+
+### `GET /query/normalize?q=...`
+Returns the raw and normalized query.
+
+```
+GET /retrieval-pre/query/normalize?q=Hi, can you please tell me how HPA works?
+200 {"raw":"Hi, can you please tell me how HPA works?","normalized":"how HPA works"}
+```
+
+- Missing, blank, or longer than `1000` chars (after trimming) → `400` with `message` (same limit as `retrieval-post`'s `QueryValidator`).
+
+Postman: `retrieval-pre/postman/retrieval-pre-filters.postman_collection.json`.
+
+---
+
 ## Definition of Done
 - Success + failure/edge tests for all 4 tasks (`mvn test -pl retrieval-pre`).
 - Exposed actuator health endpoint at `/actuator/health`.

@@ -39,7 +39,14 @@
 ---
 
 ## Alex — Branch: `feat/retrieval-pre`
-- **Done:** *(pending Week 2 update)*
+- **Done:**
+  - **PM alignment issue (pgvector & versioning):**
+    - `ValidatedFilter.toExpression()` builds the Spring AI `Filter.Expression` with typed values (`is_latest` → `Boolean`, `page` / `version` → `Integer`).
+    - When neither `is_latest` nor `version` is given, the grouped client filter is wrapped with an outer `AND is_latest == true` (`logic=OR` stays `(a || b) && is_latest == true`). Verified against `PgVectorFilterExpressionConverter`.
+    - `FilterParser.MAX_VALUE_LENGTH` raised `200` → `1024` for `ingest-dynamic` HTTPS `source` URLs.
+    - `GET /query/normalize` returns `400` on blank or `> 1000`-char `q` (same limit as `retrieval-post`).
+    - Postman: `source=kubectl-quick-reference` → `doc_id=kubectl-quick-reference`, plus blank and too-long `q` requests. `/filters/validate` and `/query/normalize` documented in `retrieval-pre/SPEC.md`.
+    - `mvn test -pl retrieval-pre` → `74/74` passing.
 - **In Progress:** Story 3 Tasks 3 & 4 (external acronym expansion from `classpath:acronyms.yml`, multi-query expansion + RRF fusion).
 - **Blockers:** None reported.
 

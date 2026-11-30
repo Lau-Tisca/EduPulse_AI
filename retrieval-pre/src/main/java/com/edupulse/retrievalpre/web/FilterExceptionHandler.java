@@ -32,6 +32,17 @@ public class FilterExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
+    @ExceptionHandler(InvalidQueryException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidQuery(InvalidQueryException e) {
+        log.warn("Invalid query rejected: {}", forLog(e.getMessage()));
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", 400);
+        body.put("error", "Bad Request");
+        body.put("message", e.getMessage());
+        return ResponseEntity.badRequest().body(body);
+    }
+
     // The message can contain text from the URL: remove new lines so nobody can fake log lines.
     private static String forLog(String text) {
         return text == null ? "" : text.replace('\n', ' ').replace('\r', ' ');

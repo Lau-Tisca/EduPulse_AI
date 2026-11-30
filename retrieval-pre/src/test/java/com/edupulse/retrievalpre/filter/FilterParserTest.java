@@ -158,10 +158,21 @@ class FilterParserTest {
 
     @Test
     void tooLongValueIsRejected() {
-        String longValue = "a".repeat(201);
+        String longValue = "a".repeat(FilterParser.MAX_VALUE_LENGTH + 1);
 
         assertThatThrownBy(() -> parser.parse(params("source", longValue)))
                 .isInstanceOf(InvalidFilterException.class)
                 .hasMessageContaining("too long");
+    }
+
+    @Test
+    void longDynamicSourceUrlIsAccepted() {
+        // ingest-dynamic stores full HTTPS URLs in "source"; they can be longer than 200 chars.
+        String url = "https://raw.githubusercontent.com/kubernetes/website/main/content/en/docs/"
+                + "a".repeat(400) + ".md";
+
+        ValidatedFilter filter = parser.parse(params("source", url));
+
+        assertThat(filter.conditions().get(0).values()).containsExactly(url);
     }
 }
