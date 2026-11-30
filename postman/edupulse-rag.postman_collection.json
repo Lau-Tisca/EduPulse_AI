@@ -883,7 +883,7 @@
     },
     {
       "name": "2. Retrieval Pre-Processing",
-      "description": "Story 3 (retrieval-pre): live baseline endpoints for safe metadata filtering (GET /filters/validate) and ReDoS-safe query normalization (GET /query/normalize), plus a placeholder request for upcoming Tasks 3–4 (external acronym expansion & multi-query RRF fusion).",
+      "description": "Story 3 (retrieval-pre): safe metadata filtering (GET /filters/validate), ReDoS-safe query normalization (GET /query/normalize), and the full pre-retrieval pipeline (POST /query/expand): external acronym expansion from classpath:acronyms.yml, multi-query expansion (3 Gemini variants, 1500 ms timeout with single-query fallback) and Reciprocal Rank Fusion over pgvector.",
       "item": [
         {
           "name": "Filters — Empty Filter Defaults to is_latest=true (200)",
@@ -1186,27 +1186,52 @@
           "response": []
         },
         {
-          "name": "[PLACEHOLDER] Acronym & Multi-Query Expansion + RRF (Story 3 Tasks 3-4)",
+          "name": "Query Expand — Acronyms + Multi-Query + RRF Fusion (200)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// PLACEHOLDER (Story 3 Tasks 3-4 — not yet implemented on main).",
-                  "// Update path/contract and enable assertions once Alex merges Tasks 3-4:",
-                  "//",
-                  "// pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "// const body = pm.response.json();",
-                  "// pm.test('acronyms expanded from classpath:acronyms.yml', () => {",
-                  "//   pm.expect(body.expandedQuery).to.include('Kubernetes');",
-                  "//   pm.expect(body.expandedQuery).to.include('HorizontalPodAutoscaler');",
-                  "//   pm.expect(body.expandedQuery).to.include('Role-Based Access Control');",
-                  "// });",
-                  "// pm.test('multi-query variants generated (up to APP_MULTI_QUERY_VARIANTS=3) and RRF fused', () => {",
-                  "//   pm.expect(body.variants).to.be.an('array').with.length.within(1, 3);",
-                  "//   pm.expect(body.results).to.be.an('array');",
-                  "// });"
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('query normalized (polite prefix and ? removed)', () => {",
+                  "  pm.expect(body.normalized).to.eql('how K8s HPA and RBAC work');",
+                  "});",
+                  "pm.test('acronyms expanded from classpath:acronyms.yml', () => {",
+                  "  pm.expect(body.expandedQuery).to.include('K8s (Kubernetes)');",
+                  "  pm.expect(body.expandedQuery).to.include('HPA (HorizontalPodAutoscaler)');",
+                  "  pm.expect(body.expandedQuery).to.include('RBAC (Role-Based Access Control)');",
+                  "});",
+                  "pm.test('multi-query: 1-3 variants (APP_MULTI_QUERY_VARIANTS=3, single-query fallback on timeout)', () => {",
+                  "  pm.expect(body.variants).to.be.an('array').with.length.within(1, 3);",
+                  "  pm.expect(body.multiQueryFallback).to.be.a('boolean');",
+                  "  pm.expect(body.retrievalQueries[0]).to.eql(body.expandedQuery);",
+                  "  if (body.multiQueryFallback) {",
+                  "    pm.expect(body.retrievalQueries).to.have.lengthOf(1);",
+                  "  } else {",
+                  "    pm.expect(body.retrievalQueries).to.have.lengthOf(1 + body.variants.length);",
+                  "  }",
+                  "});",
+                  "pm.test('explicit is_latest filter: no default added', () => pm.expect(body.isLatestDefaultApplied).to.eql(false));",
+                  "pm.test('RRF-fused candidates (<= APP_RERANK_TOP_N=20) sorted by rrfScore', () => {",
+                  "  pm.expect(body.results).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(body.results.length).to.be.at.most(20);",
+                  "  for (let i = 1; i < body.results.length; i++) {",
+                  "    pm.expect(body.results[i - 1].rrfScore).to.be.at.least(body.results[i].rrfScore);",
+                  "  }",
+                  "});",
+                  "pm.test('candidates carry citation metadata and are latest versions', () => {",
+                  "  body.results.forEach(r => {",
+                  "    pm.expect(r.id).to.be.a('string');",
+                  "    pm.expect(r.text).to.be.a('string').that.is.not.empty;",
+                  "    pm.expect(r.matchedQueries).to.be.at.least(1);",
+                  "    pm.expect(r.metadata).to.have.property('doc_id');",
+                  "    pm.expect(r.metadata).to.have.property('source');",
+                  "    pm.expect(r.metadata).to.have.property('page');",
+                  "    pm.expect(String(r.metadata.is_latest)).to.eql('true');",
+                  "  });",
+                  "});"
                 ]
               }
             }
@@ -1239,7 +1264,163 @@
                 "expand"
               ]
             },
-            "description": "PLACEHOLDER for Story 3 Tasks 3-4 (external acronym expansion from classpath:acronyms.yml + multi-query expansion with APP_MULTI_QUERY_VARIANTS=3, 1500ms timeout fallback, and Reciprocal Rank Fusion). Endpoint path and schema will be finalized when feat/retrieval-pre Tasks 3-4 are merged."
+            "description": "Story 3 Tasks 1-4 end to end: filter -> normalize -> acronym expansion (classpath:acronyms.yml) -> Gemini query variants (APP_MULTI_QUERY_VARIANTS=3 within APP_MULTI_QUERY_TIMEOUT_MS=1500, single-query fallback) -> one pgvector search per query -> Reciprocal Rank Fusion (k=60). multiQueryFallback=true is a valid outcome when Gemini is slower than 1500 ms."
+          },
+          "response": []
+        },
+        {
+          "name": "Query Expand — doc_id Filter + Default is_latest=true (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('no acronym in query -> unknown words left unchanged', () => {",
+                  "  pm.expect(body.expandedQuery).to.eql(body.normalized);",
+                  "});",
+                  "pm.test('default is_latest == true applied (client sent no is_latest/version)', () => {",
+                  "  pm.expect(body.isLatestDefaultApplied).to.eql(true);",
+                  "});",
+                  "pm.test('every candidate matches doc_id and is the latest version', () => {",
+                  "  const docId = pm.variables.replaceIn('{{staticDocId}}');",
+                  "  pm.expect(body.results).to.be.an('array').that.is.not.empty;",
+                  "  body.results.forEach(r => {",
+                  "    pm.expect(r.metadata.doc_id).to.eql(docId);",
+                  "    pm.expect(String(r.metadata.is_latest)).to.eql('true');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"How do I list pods with kubectl?\",\n  \"filters\": {\n    \"doc_id\": \"{{staticDocId}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/query/expand",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "query",
+                "expand"
+              ]
+            },
+            "description": "Metadata filter (doc_id) combined with the automatic outer AND is_latest == true, so stale versions from ingest-dynamic are never returned."
+          },
+          "response": []
+        },
+        {
+          "name": "Query Expand — Blank Query Rejected (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('message explains the problem', () => pm.expect(pm.response.json().message).to.eql('query must not be blank'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/query/expand",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "query",
+                "expand"
+              ]
+            },
+            "description": "Blank or > 1000-char queries are rejected before any LLM or vector call (same limit as retrieval-post)."
+          },
+          "response": []
+        },
+        {
+          "name": "Query Expand — Unknown Filter Field Rejected (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('lists valid fields and operators', () => {",
+                  "  pm.expect(body.validFields).to.include('doc_id');",
+                  "  pm.expect(body.validOperators).to.include('IN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"what is a pod\",\n  \"filters\": {\n    \"password\": \"x\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/query/expand",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "query",
+                "expand"
+              ]
+            },
+            "description": "Filters in the body use the same whitelist as GET /filters/validate; invalid filters fail with 400 before any search."
           },
           "response": []
         }

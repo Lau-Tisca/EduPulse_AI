@@ -14,6 +14,9 @@
 | Multi-Query Variants | `3` | `APP_MULTI_QUERY_VARIANTS` |
 | Multi-Query Timeout | `1500` ms | `APP_MULTI_QUERY_TIMEOUT_MS` |
 | Acronyms Dictionary | `classpath:acronyms.yml` | `APP_ACRONYMS_RESOURCE` |
+| pgvector hits per query (before RRF) | `20` | `APP_RETRIEVAL_TOP_K_PER_QUERY` |
+| Fused candidates returned | `20` | `APP_RERANK_TOP_N` |
+| RRF constant `k` | `60` | `APP_RRF_K` |
 
 ---
 
@@ -84,7 +87,38 @@ GET /retrieval-pre/query/normalize?q=Hi, can you please tell me how HPA works?
 
 - Missing, blank, or longer than `1000` chars (after trimming) → `400` with `message` (same limit as `retrieval-post`'s `QueryValidator`).
 
-Postman: `retrieval-pre/postman/retrieval-pre-filters.postman_collection.json`.
+### `POST /query/expand`
+Full pre-retrieval pipeline (Tasks 1–4): filters → normalization → acronym expansion → multi-query variants → one pgvector search per query → RRF fusion.
+
+```json
+POST /retrieval-pre/query/expand
+{ "query": "Hi, can you please explain how K8s HPA and RBAC work?",
+  "filters": { "doc_id": "kubectl-quick-reference" } }
+```
+`filters` is optional and uses the same fields and rules as `/filters/validate` (string values, lists comma-separated).
+
+```json
+200 {
+  "raw": "Hi, can you please explain how K8s HPA and RBAC work?",
+  "normalized": "how K8s HPA and RBAC work",
+  "expandedQuery": "how K8s (Kubernetes) HPA (HorizontalPodAutoscaler) and RBAC (Role-Based Access Control) work",
+  "variants": ["...", "...", "..."],
+  "multiQueryFallback": false,
+  "retrievalQueries": ["<expandedQuery>", "<variant 1>", "<variant 2>", "<variant 3>"],
+  "isLatestDefaultApplied": true,
+  "results": [ { "id": "...", "text": "...", "metadata": { "doc_id": "...", "source": "...", "page": 3, "chunk_index": 7, "is_latest": true },
+                 "rrfScore": 0.0487, "vectorScore": 0.81, "matchedQueries": 3 } ]
+}
+```
+
+- **Acronyms (Task 3, `AcronymExpander`):** whole-word, case-insensitive match against `acronyms.yml`. The acronym is kept and the long form added in parentheses (`K8s (Kubernetes)`), so both spellings can match. Unknown words are never changed. Each acronym is expanded once, and not at all if its long form is already in the query, so the expansion is idempotent. A missing or malformed dictionary file fails at startup.
+- **Variants (Task 4, `MultiQueryExpander`):** `gemini-3.5-flash-lite` is asked for `APP_MULTI_QUERY_VARIANTS` rephrasings of the expanded query. The answer is cleaned: numbering, quotes, blanks, duplicates and copies of the query are removed. On timeout (`APP_MULTI_QUERY_TIMEOUT_MS`), LLM error or no usable variant → `multiQueryFallback=true`, `variants=[expandedQuery]`, and retrieval continues with the single query.
+- **RRF (`MultiQueryRetriever` + `RrfFusion`):** the expanded query and each distinct variant are searched in parallel (`APP_RETRIEVAL_TOP_K_PER_QUERY` hits each, same typed filter expression). Then `score(d) = Σ 1 / (k + rank)`, with `k = APP_RRF_K`. The top `APP_RERANK_TOP_N` results are returned (the input size for the `retrieval-post` reranker). Ties keep first-seen order. One failing search is skipped; if all fail → `503`.
+- Errors: blank / `> 1000`-char `query` or missing body → `400`; invalid `filters` → `400` (with `validFields`, `validOperators`) before any LLM or vector call; pgvector unavailable → `503`.
+
+Postman:
+- Module collection: `retrieval-pre/postman/retrieval-pre-filters.postman_collection.json` (Tasks 1–2).
+- Unified collection: `postman/edupulse-rag.postman_collection.json`, Folder 2 (Tasks 1–4, including `/query/expand`).
 
 ---
 

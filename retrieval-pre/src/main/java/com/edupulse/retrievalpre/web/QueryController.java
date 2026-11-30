@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class QueryController {
 
     // Same limit as QueryValidator in retrieval-post.
-    static final int MAX_QUERY_LENGTH = 1000;
+    static final int MAX_QUERY_LENGTH = QueryValidator.MAX_QUERY_LENGTH;
 
     private final QueryNormalizer queryNormalizer;
 
@@ -27,18 +27,9 @@ public class QueryController {
     // Blank or too long -> InvalidQueryException -> 400 (FilterExceptionHandler).
     @GetMapping("/query/normalize")
     public Map<String, String> normalize(@RequestParam("q") String q) {
-        validate(q);
+        QueryValidator.validate("q", q);
         return Map.of(
                 "raw", q,
                 "normalized", queryNormalizer.normalize(q));
-    }
-
-    private static void validate(String q) {
-        if (q == null || q.isBlank()) {
-            throw new InvalidQueryException("q must not be blank");
-        }
-        if (q.trim().length() > MAX_QUERY_LENGTH) {
-            throw new InvalidQueryException("q must be at most " + MAX_QUERY_LENGTH + " characters");
-        }
     }
 }

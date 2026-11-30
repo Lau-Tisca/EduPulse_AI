@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.edupulse.retrievalpre.filter.InvalidFilterException;
+import com.edupulse.retrievalpre.fusion.VectorSearchException;
+import org.springframework.http.HttpStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -11,8 +13,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * Turns an invalid filter into a clear HTTP 400 JSON response that lists
- * the valid fields and operators.
+ * Error responses for the retrieval-pre endpoints:
+ * invalid filter / invalid query -> 400, vector search down -> 503.
  */
 @RestControllerAdvice
 public class FilterExceptionHandler {
@@ -41,6 +43,17 @@ public class FilterExceptionHandler {
         body.put("error", "Bad Request");
         body.put("message", e.getMessage());
         return ResponseEntity.badRequest().body(body);
+    }
+
+    @ExceptionHandler(VectorSearchException.class)
+    public ResponseEntity<Map<String, Object>> handleVectorSearch(VectorSearchException e) {
+        log.error("Vector search unavailable: {}", forLog(e.getMessage()));
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", 503);
+        body.put("error", "Service Unavailable");
+        body.put("message", "Vector search is unavailable, please retry later");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
     }
 
     // The message can contain text from the URL: remove new lines so nobody can fake log lines.
