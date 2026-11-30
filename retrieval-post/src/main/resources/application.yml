@@ -55,6 +55,11 @@ app:
   token-budget: ${APP_TOKEN_BUDGET:2500}
   similarity-threshold: ${APP_SIMILARITY_THRESHOLD:0.65}
   rerank-score-threshold: ${APP_RERANK_SCORE_THRESHOLD:0.30}
+  retrieval-pre:
+    enabled: ${APP_RETRIEVAL_PRE_ENABLED:true}
+    service-id: ${APP_RETRIEVAL_PRE_SERVICE_ID:retrieval-pre}
+    url: ${APP_RETRIEVAL_PRE_URL:}
+    timeout-ms: ${APP_RETRIEVAL_PRE_TIMEOUT_MS:8000}
   eval:
     golden-set-resource: ${APP_EVAL_GOLDEN_SET_RESOURCE:classpath:eval/golden-set.json}
     delay-ms: ${APP_EVAL_DELAY_MS:0}

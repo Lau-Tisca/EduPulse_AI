@@ -34,7 +34,7 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleRetrievalFailure(CandidateRetrievalException ex) {
         log.error("Candidate retrieval failed", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
-                "Vector search is temporarily unavailable");
+                "Candidate retrieval is temporarily unavailable");
     }
 
     @ExceptionHandler(AnswerGenerationException.class)

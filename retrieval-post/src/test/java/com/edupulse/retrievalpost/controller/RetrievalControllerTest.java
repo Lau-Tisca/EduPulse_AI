@@ -1,5 +1,6 @@
 package com.edupulse.retrievalpost.controller;
 
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -18,14 +19,18 @@ import com.edupulse.retrievalpost.answer.RelevanceGate.Relevance;
 import com.edupulse.retrievalpost.answer.RelevanceGate.ScoreType;
 import com.edupulse.retrievalpost.exception.CandidateRetrievalException;
 import com.edupulse.retrievalpost.exception.GlobalExceptionHandler;
+import com.edupulse.retrievalpost.exception.InvalidQueryException;
 import com.edupulse.retrievalpost.pipeline.PipelineResult;
 import com.edupulse.retrievalpost.pipeline.RetrievalPipeline;
 import com.edupulse.retrievalpost.rerank.RankedChunk;
 import com.edupulse.retrievalpost.rerank.RerankFallbackReason;
 import com.edupulse.retrievalpost.rerank.RerankResult;
+import com.edupulse.retrievalpost.retrieval.CandidateSource;
+import com.edupulse.retrievalpost.retrieval.RetrievalInfo;
 import com.edupulse.retrievalpost.stitch.StitchedContext;
 import com.edupulse.retrievalpost.stitch.StitchedPassage;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -62,7 +67,7 @@ class RetrievalControllerTest {
 
     @Test
     void rerankReturnsChunksWithCitationMetadataAndScores() throws Exception {
-        when(pipeline.rerank("What is a Pod?")).thenReturn(new PipelineResult("What is a Pod?", 20,
+        when(pipeline.rerank("What is a Pod?", Map.of())).thenReturn(new PipelineResult("What is a Pod?", 20,
                 new RerankResult(List.of(HIT), true, null, "rerank-v3.5", 120), null));
 
         mockMvc.perform(post("/rerank")
@@ -87,7 +92,7 @@ class RetrievalControllerTest {
     @Test
     void rerankReportsFallbackReason() throws Exception {
         RankedChunk fallbackHit = new RankedChunk(1, "a", "d", 1, "d.pdf", 1, 0, "t", 0.7, null);
-        when(pipeline.rerank(anyString())).thenReturn(new PipelineResult("q", 20,
+        when(pipeline.rerank(anyString(), anyMap())).thenReturn(new PipelineResult("q", 20,
                 new RerankResult(List.of(fallbackHit), false, RerankFallbackReason.MISSING_API_KEY, "rerank-v3.5", 2),
                 null));
 
@@ -106,7 +111,7 @@ class RetrievalControllerTest {
                 List.of(new StitchedPassage(1, "k8s", 1, "k8s.pdf", List.of(2, 3), List.of(4, 5, 6), List.of(5),
                         0.9, 0.8, 900, "stitched text")),
                 900, 2500, 0, true);
-        when(pipeline.context("What is a Pod?")).thenReturn(new PipelineResult("What is a Pod?", 20,
+        when(pipeline.context("What is a Pod?", Map.of())).thenReturn(new PipelineResult("What is a Pod?", 20,
                 new RerankResult(List.of(HIT), true, null, "rerank-v3.5", 100), context));
 
         mockMvc.perform(post("/context")
@@ -130,7 +135,7 @@ class RetrievalControllerTest {
         PipelineResult retrieved = new PipelineResult("What is a Pod?", 20,
                 new RerankResult(List.of(HIT), true, null, "rerank-v3.5", 100), CONTEXT);
         Citation citation = new Citation(1, "k8s", 1, "k8s.pdf", 2, 5, List.of(2, 3), List.of(4, 5, 6));
-        when(answerService.answer("What is a Pod?")).thenReturn(new AnswerResult("What is a Pod?",
+        when(answerService.answer("What is a Pod?", Map.of())).thenReturn(new AnswerResult("What is a Pod?",
                 "A Pod is the smallest deployable unit [1].", false, null, List.of(citation),
                 new Relevance(0.9, ScoreType.RERANK, 0.30, true), retrieved, true, 640));
 
@@ -159,7 +164,7 @@ class RetrievalControllerTest {
     void answerReturnsExactRefusalString() throws Exception {
         PipelineResult retrieved = new PipelineResult("cookie recipe", 20,
                 new RerankResult(List.of(HIT), true, null, "rerank-v3.5", 100), CONTEXT);
-        when(answerService.answer(anyString())).thenReturn(new AnswerResult("cookie recipe", "I don’t know.",
+        when(answerService.answer(anyString(), anyMap())).thenReturn(new AnswerResult("cookie recipe", "I don’t know.",
                 true, RefusalReason.BELOW_THRESHOLD, List.of(),
                 new Relevance(0.04, ScoreType.RERANK, 0.30, false), retrieved, false, 300));
 
@@ -176,7 +181,7 @@ class RetrievalControllerTest {
 
     @Test
     void returns503WhenAnswerGenerationFails() throws Exception {
-        when(answerService.answer(anyString())).thenThrow(new AnswerGenerationException("boom"));
+        when(answerService.answer(anyString(), anyMap())).thenThrow(new AnswerGenerationException("boom"));
 
         mockMvc.perform(post("/answer")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -222,13 +227,58 @@ class RetrievalControllerTest {
 
     @Test
     void returns503WhenVectorSearchFails() throws Exception {
-        when(pipeline.context(anyString()))
+        when(pipeline.context(anyString(), anyMap()))
                 .thenThrow(new CandidateRetrievalException("Vector search failed", new IllegalStateException()));
 
         mockMvc.perform(post("/context")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"query\":\"What is a Pod?\"}"))
                 .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.detail").value("Vector search is temporarily unavailable"));
+                .andExpect(jsonPath("$.detail").value("Candidate retrieval is temporarily unavailable"));
+    }
+
+    @Test
+    void answerForwardsFiltersAndReportsTheCandidateSource() throws Exception {
+        RetrievalInfo retrieval = new RetrievalInfo(CandidateSource.RETRIEVAL_PRE, null,
+                "roll back K8s (Kubernetes) deployments", List.of("roll back K8s (Kubernetes) deployments", "undo"),
+                false);
+        PipelineResult retrieved = new PipelineResult("roll back K8s deployments", 20,
+                new RerankResult(List.of(HIT), true, null, "rerank-v3.5", 100), CONTEXT, retrieval);
+        when(answerService.answer("roll back K8s deployments", Map.of("doc_id", "kubectl-quick-reference")))
+                .thenReturn(new AnswerResult("roll back K8s deployments", "Use kubectl rollout undo [1].", false, null,
+                        List.of(), new Relevance(0.9, ScoreType.RERANK, 0.30, true), retrieved, true, 900));
+
+        mockMvc.perform(post("/answer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"roll back K8s deployments\","
+                                + "\"filters\":{\"doc_id\":\"kubectl-quick-reference\"}}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.retrieval.source").value("RETRIEVAL_PRE"))
+                .andExpect(jsonPath("$.retrieval.expandedQuery").value("roll back K8s (Kubernetes) deployments"))
+                .andExpect(jsonPath("$.retrieval.retrievalQueries.length()").value(2))
+                .andExpect(jsonPath("$.retrieval.multiQueryFallback").value(false));
+    }
+
+    @Test
+    void rejectsBlankFilterValuesWith400() throws Exception {
+        mockMvc.perform(post("/answer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"What is a Pod?\",\"filters\":{\"doc_id\":\" \"}}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("filters must not contain blank field names or values"));
+
+        verifyNoInteractions(pipeline, answerService);
+    }
+
+    @Test
+    void filtersRejectedByRetrievalPreAre400() throws Exception {
+        when(pipeline.rerank(anyString(), anyMap()))
+                .thenThrow(new InvalidQueryException("Unknown filter field: password"));
+
+        mockMvc.perform(post("/rerank")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"q\",\"filters\":{\"password\":\"x\"}}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Unknown filter field: password"));
     }
 }

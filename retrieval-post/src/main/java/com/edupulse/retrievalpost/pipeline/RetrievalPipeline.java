@@ -3,18 +3,18 @@ package com.edupulse.retrievalpost.pipeline;
 import com.edupulse.retrievalpost.rerank.RerankResult;
 import com.edupulse.retrievalpost.rerank.RerankService;
 import com.edupulse.retrievalpost.retrieval.CandidateRetriever;
+import com.edupulse.retrievalpost.retrieval.CandidateSet;
+import com.edupulse.retrievalpost.retrieval.RetrievalInfo;
 import com.edupulse.retrievalpost.stitch.NeighborStitchingService;
 import com.edupulse.retrievalpost.stitch.StitchedContext;
-import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Service;
 
 /**
- * Single place that orchestrates post-retrieval: candidates → Cohere rerank → (optionally) neighbor stitching.
- * Controllers stay thin; when {@code retrieval-pre} starts handing over fused candidates, only the candidate
- * source changes here.
+ * Single place that orchestrates post-retrieval: candidates (retrieval-pre multi-query + RRF, or direct vector
+ * search as fallback) → Cohere rerank → (optionally) neighbor stitching. Controllers stay thin.
  */
 @Service
 public class RetrievalPipeline {
@@ -33,21 +33,36 @@ public class RetrievalPipeline {
         this.stitchingService = stitchingService;
     }
 
-    /** Vector search + rerank (Task 1). */
-    public PipelineResult rerank(String query) {
-        List<Document> candidates = candidateRetriever.retrieve(query);
-        RerankResult rerank = rerankService.rerank(query, candidates);
-        return new PipelineResult(query, candidates.size(), rerank, null);
+    /**
+     * Candidates + rerank (Task 1). The user query (not the expanded one from retrieval-pre) is sent to Cohere.
+     *
+     * @param filters optional metadata filters, applied by retrieval-pre
+     */
+    public PipelineResult rerank(String query, Map<String, String> filters) {
+        CandidateSet candidates = candidateRetriever.retrieve(query, filters);
+        RerankResult rerank = rerankService.rerank(query, candidates.documents());
+        RetrievalInfo retrieval = new RetrievalInfo(candidates.source(), candidates.fallbackReason(),
+                candidates.expandedQuery(), candidates.retrievalQueries(), candidates.multiQueryFallback());
+        return new PipelineResult(query, candidates.documents().size(), rerank, null, retrieval);
     }
 
-    /** Vector search + rerank + neighbor stitching within the token budget (Tasks 1–2). */
-    public PipelineResult context(String query) {
+    public PipelineResult rerank(String query) {
+        return rerank(query, Map.of());
+    }
+
+    /** Candidates + rerank + neighbor stitching within the token budget (Tasks 1–2). */
+    public PipelineResult context(String query, Map<String, String> filters) {
         long startedAt = System.nanoTime();
-        PipelineResult reranked = rerank(query);
+        PipelineResult reranked = rerank(query, filters);
         StitchedContext context = stitchingService.stitch(reranked.rerank().results());
-        log.info("Context pipeline completed: candidates={}, reranked={}, passages={}, totalTokens={}, latencyMs={}",
-                reranked.candidates(), reranked.rerank().reranked(), context.passages().size(),
-                context.totalTokens(), (System.nanoTime() - startedAt) / 1_000_000);
-        return new PipelineResult(query, reranked.candidates(), reranked.rerank(), context);
+        log.info("Context pipeline completed: source={}, candidates={}, reranked={}, passages={}, totalTokens={}, "
+                        + "latencyMs={}", reranked.retrieval().source(), reranked.candidates(),
+                reranked.rerank().reranked(), context.passages().size(), context.totalTokens(),
+                (System.nanoTime() - startedAt) / 1_000_000);
+        return new PipelineResult(query, reranked.candidates(), reranked.rerank(), context, reranked.retrieval());
+    }
+
+    public PipelineResult context(String query) {
+        return context(query, Map.of());
     }
 }

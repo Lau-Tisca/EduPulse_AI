@@ -6,6 +6,7 @@ import com.edupulse.retrievalpost.answer.RefusalReason;
 import com.edupulse.retrievalpost.answer.RelevanceGate.Relevance;
 import com.edupulse.retrievalpost.rerank.RerankFallbackReason;
 import com.edupulse.retrievalpost.rerank.RerankResult;
+import com.edupulse.retrievalpost.retrieval.RetrievalInfo;
 import com.edupulse.retrievalpost.stitch.StitchedContext;
 import java.util.List;
 
@@ -29,7 +30,8 @@ public record AnswerResponse(
         int passages,
         int contextTokens,
         int tokenBudget,
-        long latencyMs
+        long latencyMs,
+        RetrievalInfo retrieval
 ) {
 
     public static AnswerResponse of(AnswerResult result, String llmModel) {
@@ -51,6 +53,7 @@ public record AnswerResponse(
                 context.passages().size(),
                 context.totalTokens(),
                 context.tokenBudget(),
-                result.latencyMs());
+                result.latencyMs(),
+                result.pipeline().retrieval());
     }
 }

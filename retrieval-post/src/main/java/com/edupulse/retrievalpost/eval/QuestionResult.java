@@ -1,6 +1,7 @@
 package com.edupulse.retrievalpost.eval;
 
 import com.edupulse.retrievalpost.answer.RefusalReason;
+import com.edupulse.retrievalpost.retrieval.CandidateSource;
 import java.util.List;
 
 /**
@@ -16,6 +17,7 @@ import java.util.List;
  * @param unsupportedClaims claims the judge could not find in the passages
  * @param topicCoverage     share of {@code expectedTopics} mentioned in the answer (answered in-scope only)
  * @param reranked          {@code false} when Cohere fell back to vector order for this question
+ * @param candidateSource   {@code RETRIEVAL_PRE} (multi-query + RRF) or {@code VECTOR_SEARCH} (fallback)
  * @param judgeError        why the faithfulness judge failed; the answer is then left out of {@code faithfulness}
  * @param error             why the question could not be answered at all (retrieval or generation failure)
  */
@@ -35,6 +37,7 @@ public record QuestionResult(
         List<String> unsupportedClaims,
         Double topicCoverage,
         Boolean reranked,
+        CandidateSource candidateSource,
         long latencyMs,
         String judgeError,
         String error
@@ -42,7 +45,7 @@ public record QuestionResult(
 
     static QuestionResult failed(GoldenSet.Question question, String error, long latencyMs) {
         return new QuestionResult(question.id(), question.inScope(), question.category(), null, null, null, null,
-                null, null, null, null, null, List.of(), null, null, latencyMs, null, error);
+                null, null, null, null, null, List.of(), null, null, null, latencyMs, null, error);
     }
 
     boolean failed() {
