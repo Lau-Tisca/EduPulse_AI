@@ -1,0 +1,1711 @@
+{
+  "info": {
+    "_postman_id": "d4e8b2c0-7a91-4f5b-8c1e-6a2b9f0e2001",
+    "name": "EduPulse RAG — Unified API Collection",
+    "description": "Unified Postman Collection v2.1 for the EduPulse Cloud, DevOps & Kubernetes RAG microservices routed through api-gateway (http://localhost:8080).\n\nPrerequisites:\n1. Copy .env.example to .env and populate POSTGRES_PASSWORD, LLM_API_KEY, VENDOR_WEBHOOK_SECRET (and optional COHERE_API_KEY).\n2. Start the stack: docker compose up -d --build\n3. Import postman/edupulse-local.postman_environment.json and select the 'EduPulse RAG — Local' environment.\n4. (Optional) Populate webhookSecret in your local Postman environment to match VENDOR_WEBHOOK_SECRET before running the valid HMAC webhook request.\n\nNotes:\n- In Docker Compose, only api-gateway (:8080) and eureka-server (127.0.0.1:8761) expose host ports; all 4 RAG services are accessed through {{gatewayUrl}}.\n- Direct service URLs (ingestStaticUrl :8081, ingestDynamicUrl :8082, retrievalPreUrl :8083, retrievalPostUrl :8084) are also provided in the environment for running services directly from IntelliJ.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "eurekaUrl",
+      "value": "http://127.0.0.1:8761",
+      "type": "string"
+    },
+    {
+      "key": "staticPdfFilePath",
+      "value": "kubectl-quick-reference.pdf",
+      "type": "string"
+    },
+    {
+      "key": "staticDocId",
+      "value": "kubectl-quick-reference",
+      "type": "string"
+    },
+    {
+      "key": "dynamicSampleUrl",
+      "value": "https://kubernetes.io/docs/reference/access-authn-authz/rbac/",
+      "type": "string"
+    },
+    {
+      "key": "dynamicDocId",
+      "value": "k8s-rbac-official",
+      "type": "string"
+    },
+    {
+      "key": "dynamicGithubUrl",
+      "value": "https://github.com/kubernetes/website/blob/main/content/en/docs/concepts/overview/_index.md",
+      "type": "string"
+    },
+    {
+      "key": "dynamicGithubDocId",
+      "value": "k8s-overview",
+      "type": "string"
+    },
+    {
+      "key": "webhookSecret",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sampleQuery",
+      "value": "How does Kubernetes RBAC work?",
+      "type": "string"
+    },
+    {
+      "key": "inScopeAnswerQuery",
+      "value": "How do I roll back a Kubernetes deployment to its previous revision with kubectl?",
+      "type": "string"
+    },
+    {
+      "key": "outOfScopeQuery",
+      "value": "What is the recipe for chocolate chip cookies?",
+      "type": "string"
+    },
+    {
+      "key": "nearDomainOutOfScopeQuery",
+      "value": "How much does an Amazon EC2 t3.micro instance cost per hour?",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Health Checks",
+      "description": "Spring Boot Actuator /actuator/health checks for api-gateway, eureka-server, and all four RAG microservices routed through api-gateway.",
+      "item": [
+        {
+          "name": "API Gateway — Health (200 UP)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('api-gateway is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/actuator/health",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Verifies api-gateway (:8080) is healthy."
+          },
+          "response": []
+        },
+        {
+          "name": "Eureka Server — Health (200 UP)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('eureka-server is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{eurekaUrl}}/actuator/health",
+              "host": [
+                "{{eurekaUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Verifies eureka-server (bound to 127.0.0.1:8761) is healthy."
+          },
+          "response": []
+        },
+        {
+          "name": "ingest-static — Health via Gateway (200 UP)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('ingest-static is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-static/actuator/health",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-static",
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Verifies ingest-static health routed through api-gateway."
+          },
+          "response": []
+        },
+        {
+          "name": "ingest-dynamic — Health via Gateway (200 UP)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('ingest-dynamic is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-dynamic/actuator/health",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-dynamic",
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Verifies ingest-dynamic health routed through api-gateway."
+          },
+          "response": []
+        },
+        {
+          "name": "retrieval-pre — Health via Gateway (200 UP)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('retrieval-pre is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/actuator/health",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Verifies retrieval-pre health routed through api-gateway."
+          },
+          "response": []
+        },
+        {
+          "name": "retrieval-post — Health via Gateway (200 UP)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('retrieval-post is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/actuator/health",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Verifies retrieval-post health routed through api-gateway."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "1. Ingestion (Static & Dynamic)",
+      "description": "Story 1 (ingest-static: local PDF ingestion + SHA-256 idempotency) and Story 2 (ingest-dynamic: allowed HTTPS web/GitHub ingestion, version history, SSRF 403 guardrails, 400 URL validation, and HMAC-SHA256 webhook verification).",
+      "item": [
+        {
+          "name": "Static Ingest — Single PDF (200 INGESTED or SKIPPED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('aggregate counts match single PDF', () => {",
+                  "  pm.expect(body.totalFiles).to.eql(1);",
+                  "  pm.expect(body.results).to.be.an('array').with.lengthOf(1);",
+                  "  pm.expect(body.ingestedFiles + body.skippedFiles).to.eql(1);",
+                  "});",
+                  "pm.test('item carries docId, SHA-256 checksum, and valid status', () => {",
+                  "  const item = body.results[0];",
+                  "  pm.expect(item.docId).to.eql(pm.variables.replaceIn('{{staticDocId}}'));",
+                  "  pm.expect(item.source).to.eql(pm.variables.replaceIn('{{staticPdfFilePath}}'));",
+                  "  pm.expect(item.checksum).to.match(/^[a-f0-9]{64}$/);",
+                  "  pm.expect(['INGESTED', 'SKIPPED']).to.include(item.status);",
+                  "  pm.expect(item.version).to.be.at.least(1);",
+                  "  if (item.status === 'INGESTED') {",
+                  "    pm.expect(item.chunksCreated).to.be.above(0);",
+                  "    pm.expect(item.pagesParsed).to.be.above(0);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filePath\": \"{{staticPdfFilePath}}\",\n  \"docId\": \"{{staticDocId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-static/ingest/static",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-static",
+                "ingest",
+                "static"
+              ]
+            },
+            "description": "Ingests a single PDF from ./resources via POST /ingest/static. Returns INGESTED on first run or SKIPPED if already indexed with the same SHA-256 checksum."
+          },
+          "response": []
+        },
+        {
+          "name": "Static Ingest — Duplicate Idempotency Check (200 SKIPPED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('duplicate PDF is skipped without creating chunks', () => {",
+                  "  pm.expect(body.totalFiles).to.eql(1);",
+                  "  pm.expect(body.ingestedFiles).to.eql(0);",
+                  "  pm.expect(body.skippedFiles).to.eql(1);",
+                  "  pm.expect(body.totalChunksCreated).to.eql(0);",
+                  "});",
+                  "pm.test('result status is SKIPPED', () => {",
+                  "  const item = body.results[0];",
+                  "  pm.expect(item.docId).to.eql(pm.variables.replaceIn('{{staticDocId}}'));",
+                  "  pm.expect(item.status).to.eql('SKIPPED');",
+                  "  pm.expect(item.chunksCreated).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filePath\": \"{{staticPdfFilePath}}\",\n  \"docId\": \"{{staticDocId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-static/ingest/static",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-static",
+                "ingest",
+                "static"
+              ]
+            },
+            "description": "Re-submits the exact same PDF immediately after the previous request to assert SHA-256 idempotency (status=SKIPPED, chunksCreated=0)."
+          },
+          "response": []
+        },
+        {
+          "name": "Static Ingest — All PDFs in Resources Directory (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('all PDFs in ./resources accounted for', () => {",
+                  "  pm.expect(body.totalFiles).to.be.at.least(1);",
+                  "  pm.expect(body.results).to.be.an('array').with.lengthOf(body.totalFiles);",
+                  "  pm.expect(body.ingestedFiles + body.skippedFiles).to.eql(body.totalFiles);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-static/ingest/static",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-static",
+                "ingest",
+                "static"
+              ]
+            },
+            "description": "Ingests all PDF files in APP_STATIC_RESOURCES_DIR (/app/resources). Already-indexed PDFs are skipped idempotently."
+          },
+          "response": []
+        },
+        {
+          "name": "Static Ingest — Missing PDF File (404 Not Found)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));",
+                  "const body = pm.response.json();",
+                  "pm.test('error payload explains missing PDF', () => {",
+                  "  pm.expect(body.status).to.eql(404);",
+                  "  pm.expect(body.message).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filePath\": \"non-existent-document.pdf\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-static/ingest/static",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-static",
+                "ingest",
+                "static"
+              ]
+            },
+            "description": "Negative test verifying a non-existent relative PDF path returns 404 Not Found."
+          },
+          "response": []
+        },
+        {
+          "name": "Dynamic Ingest — Valid Allowed HTTPS URL (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('dynamic document ingested or skipped cleanly', () => {",
+                  "  pm.expect(body.docId).to.eql(pm.variables.replaceIn('{{dynamicDocId}}'));",
+                  "  pm.expect(['INGESTED', 'UPDATED', 'SKIPPED']).to.include(body.status);",
+                  "  pm.expect(body.version).to.be.at.least(1);",
+                  "  pm.expect(body.checksum).to.match(/^[a-f0-9]{64}$/);",
+                  "  pm.expect(body.source).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{dynamicSampleUrl}}\",\n  \"docId\": \"{{dynamicDocId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-dynamic/ingest/dynamic/url",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-dynamic",
+                "ingest",
+                "dynamic",
+                "url"
+              ]
+            },
+            "description": "Fetches an allowlisted HTTPS page from kubernetes.io, strips HTML boilerplate with Jsoup, chunks it, and stores versioned vectors in pgvector via POST /ingest/dynamic/url."
+          },
+          "response": []
+        },
+        {
+          "name": "Dynamic Ingest — Inspect Version History (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const versions = pm.response.json();",
+                  "pm.test('version history has at least one version and exactly one isLatest=true', () => {",
+                  "  pm.expect(versions).to.be.an('array').that.is.not.empty;",
+                  "  const latest = versions.filter(v => v.isLatest === true);",
+                  "  pm.expect(latest.length).to.eql(1);",
+                  "  versions.forEach(v => {",
+                  "    pm.expect(v.version).to.be.a('number').and.at.least(1);",
+                  "    pm.expect(v.checksum).to.match(/^[a-f0-9]{64}$/);",
+                  "    pm.expect(v.chunkCount).to.be.above(0);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-dynamic/ingest/dynamic/versions/{{dynamicDocId}}",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-dynamic",
+                "ingest",
+                "dynamic",
+                "versions",
+                "{{dynamicDocId}}"
+              ]
+            },
+            "description": "Returns all stored versions for {{dynamicDocId}} from pgvector, verifying atomic is_latest tracking (Story 2 Task 2)."
+          },
+          "response": []
+        },
+        {
+          "name": "Dynamic Ingest — SSRF Block Cloud Metadata IP (403 Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403 Forbidden (SSRF blocked)', () => pm.response.to.have.status(403));",
+                  "const body = pm.response.json();",
+                  "pm.test('error body reports Forbidden with reason', () => {",
+                  "  pm.expect(body.status).to.eql(403);",
+                  "  pm.expect(body.error).to.eql('Forbidden');",
+                  "  pm.expect(body.message).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"http://169.254.169.254/latest/meta-data/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-dynamic/ingest/dynamic/url",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-dynamic",
+                "ingest",
+                "dynamic",
+                "url"
+              ]
+            },
+            "description": "Verifies SsrfGuard blocks non-HTTPS and link-local cloud metadata targets with HTTP 403 Forbidden (SsrfBlockedException)."
+          },
+          "response": []
+        },
+        {
+          "name": "Dynamic Ingest — SSRF Block Disallowed Domain (403 Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403 Forbidden (domain not allowlisted)', () => pm.response.to.have.status(403));",
+                  "const body = pm.response.json();",
+                  "pm.test('error body cites APP_INGEST_ALLOWED_DOMAINS', () => {",
+                  "  pm.expect(body.status).to.eql(403);",
+                  "  pm.expect(body.error).to.eql('Forbidden');",
+                  "  pm.expect(body.message).to.include('APP_INGEST_ALLOWED_DOMAINS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://example.com/kubernetes/security\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-dynamic/ingest/dynamic/url",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-dynamic",
+                "ingest",
+                "dynamic",
+                "url"
+              ]
+            },
+            "description": "Verifies SsrfGuard blocks domains outside APP_INGEST_ALLOWED_DOMAINS (kubernetes.io, github.com, raw.githubusercontent.com, cncf.io) with HTTP 403 Forbidden."
+          },
+          "response": []
+        },
+        {
+          "name": "Dynamic Ingest — Blank URL Validation (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400 Bad Request', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('error payload explains blank URL', () => {",
+                  "  pm.expect(body.status).to.eql(400);",
+                  "  pm.expect(body.error).to.eql('Bad Request');",
+                  "  pm.expect(body.message).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-dynamic/ingest/dynamic/url",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-dynamic",
+                "ingest",
+                "dynamic",
+                "url"
+              ]
+            },
+            "description": "Verifies missing/blank or malformed URL payloads return HTTP 400 Bad Request (InvalidUrlException)."
+          },
+          "response": []
+        },
+        {
+          "name": "Dynamic Webhook — Invalid HMAC Signature (401 Unauthorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test('error payload reports Unauthorized signature failure', () => {",
+                  "  pm.expect(body.status).to.eql(401);",
+                  "  pm.expect(body.error).to.eql('Unauthorized');",
+                  "  pm.expect(body.message).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Hub-Signature-256",
+                "value": "sha256=0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{dynamicGithubUrl}}\",\n  \"docId\": \"{{dynamicGithubDocId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-dynamic/ingest/dynamic/webhook",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-dynamic",
+                "ingest",
+                "dynamic",
+                "webhook"
+              ]
+            },
+            "description": "Verifies POST /ingest/dynamic/webhook rejects an invalid X-Hub-Signature-256 HMAC digest with HTTP 401 Unauthorized before parsing the payload."
+          },
+          "response": []
+        },
+        {
+          "name": "Dynamic Webhook — Valid HMAC Signature (202 Accepted)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.variables.get('webhookSecret');",
+                  "if (secret) {",
+                  "  const resolvedBody = pm.variables.replaceIn(pm.request.body.raw || '');",
+                  "  const digest = CryptoJS.HmacSHA256(resolvedBody, secret).toString(CryptoJS.enc.Hex);",
+                  "  pm.request.headers.upsert({ key: 'X-Hub-Signature-256', value: 'sha256=' + digest });",
+                  "} else {",
+                  "  console.warn('webhookSecret is empty. Set webhookSecret in the EduPulse RAG — Local environment to match VENDOR_WEBHOOK_SECRET in .env.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202 Accepted (requires webhookSecret matching VENDOR_WEBHOOK_SECRET)', () => {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('webhook accepted and queued target asynchronously', () => {",
+                  "  pm.expect(body.accepted).to.eql(true);",
+                  "  pm.expect(body.queuedCount).to.be.at.least(1);",
+                  "  pm.expect(body.jobIds).to.be.an('array').that.is.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Hub-Signature-256",
+                "value": "sha256=computed-in-prerequest-script"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"url\":\"{{dynamicGithubUrl}}\",\"docId\":\"{{dynamicGithubDocId}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/ingest-dynamic/ingest/dynamic/webhook",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "ingest-dynamic",
+                "ingest",
+                "dynamic",
+                "webhook"
+              ]
+            },
+            "description": "Computes a valid X-Hub-Signature-256 header in the Pre-request Script using {{webhookSecret}} (must be populated locally to match VENDOR_WEBHOOK_SECRET in .env) and asserts 202 Accepted with queued job IDs."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Retrieval Pre-Processing",
+      "description": "Story 3 (retrieval-pre): live baseline endpoints for safe metadata filtering (GET /filters/validate) and ReDoS-safe query normalization (GET /query/normalize), plus a placeholder request for upcoming Tasks 3–4 (external acronym expansion & multi-query RRF fusion).",
+      "item": [
+        {
+          "name": "Filters — Empty Filter Defaults to is_latest=true (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('default filter enforces is_latest = true with AND logic', () => {",
+                  "  pm.expect(body.logic).to.eql('AND');",
+                  "  pm.expect(body.conditions).to.be.an('array').with.lengthOf(1);",
+                  "  pm.expect(body.conditions[0].field).to.eql('is_latest');",
+                  "  pm.expect(body.conditions[0].operator).to.eql('EQ');",
+                  "  pm.expect(body.conditions[0].values).to.eql(['true']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/filters/validate",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "filters",
+                "validate"
+              ]
+            },
+            "description": "Validates that omitting all filter parameters falls back cleanly to is_latest=true."
+          },
+          "response": []
+        },
+        {
+          "name": "Filters — Single Value EQ on doc_id (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('EQ condition parsed for doc_id', () => {",
+                  "  pm.expect(body.logic).to.eql('AND');",
+                  "  const c = body.conditions[0];",
+                  "  pm.expect(c.field).to.eql('doc_id');",
+                  "  pm.expect(c.operator).to.eql('EQ');",
+                  "  pm.expect(c.values).to.eql([pm.variables.replaceIn('{{staticDocId}}')]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/filters/validate?doc_id={{staticDocId}}",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "filters",
+                "validate"
+              ],
+              "query": [
+                {
+                  "key": "doc_id",
+                  "value": "{{staticDocId}}"
+                }
+              ]
+            },
+            "description": "Validates single-value EQ filtering on an allowlisted metadata field (doc_id)."
+          },
+          "response": []
+        },
+        {
+          "name": "Filters — Multi-Value IN + OR Logic (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('OR logic with 2 conditions including IN on page', () => {",
+                  "  pm.expect(body.logic).to.eql('OR');",
+                  "  pm.expect(body.conditions).to.be.an('array').with.lengthOf(2);",
+                  "  const pageCond = body.conditions.find(c => c.field === 'page');",
+                  "  pm.expect(pageCond).to.not.be.undefined;",
+                  "  pm.expect(pageCond.operator).to.eql('IN');",
+                  "  pm.expect(pageCond.values).to.eql(['3', '4']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/filters/validate?source={{staticPdfFilePath}}&page=3,4&logic=OR",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "filters",
+                "validate"
+              ],
+              "query": [
+                {
+                  "key": "source",
+                  "value": "{{staticPdfFilePath}}"
+                },
+                {
+                  "key": "page",
+                  "value": "3,4"
+                },
+                {
+                  "key": "logic",
+                  "value": "OR"
+                }
+              ]
+            },
+            "description": "Validates comma-separated IN values and OR combination across allowlisted metadata fields."
+          },
+          "response": []
+        },
+        {
+          "name": "Filters — Unknown Field Rejected (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('error response lists validFields and validOperators', () => {",
+                  "  pm.expect(body.status).to.eql(400);",
+                  "  pm.expect(body.validFields).to.include('doc_id');",
+                  "  pm.expect(body.validFields).to.include('is_latest');",
+                  "  pm.expect(body.validOperators).to.include('EQ');",
+                  "  pm.expect(body.validOperators).to.include('IN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/filters/validate?password=x",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "filters",
+                "validate"
+              ],
+              "query": [
+                {
+                  "key": "password",
+                  "value": "x"
+                }
+              ]
+            },
+            "description": "Verifies non-allowlisted fields are rejected with 400 Bad Request and a JSON list of valid fields and operators."
+          },
+          "response": []
+        },
+        {
+          "name": "Filters — Invalid Logic Operator Rejected (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('lists valid operators', () => pm.expect(pm.response.json().validOperators).to.include('AND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/filters/validate?doc_id={{staticDocId}}&logic=XOR",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "filters",
+                "validate"
+              ],
+              "query": [
+                {
+                  "key": "doc_id",
+                  "value": "{{staticDocId}}"
+                },
+                {
+                  "key": "logic",
+                  "value": "XOR"
+                }
+              ]
+            },
+            "description": "Verifies unsupported logic operators (e.g. XOR) are rejected with 400 Bad Request."
+          },
+          "response": []
+        },
+        {
+          "name": "Query Normalize — Polite Question (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('polite prefix and trailing ? stripped', () => {",
+                  "  pm.expect(body.normalized).to.eql('how HPA works');",
+                  "});",
+                  "pm.test('raw query is preserved', () => {",
+                  "  pm.expect(body.raw).to.eql('Hi, can you please tell me how HPA works?');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/query/normalize?q=Hi, can you please tell me how HPA works?",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "query",
+                "normalize"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "Hi, can you please tell me how HPA works?"
+                }
+              ]
+            },
+            "description": "Tests ReDoS-safe conversational prefix and punctuation stripping via GET /query/normalize."
+          },
+          "response": []
+        },
+        {
+          "name": "Query Normalize — Missing q Parameter (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/query/normalize",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "query",
+                "normalize"
+              ]
+            },
+            "description": "Verifies missing required query parameter q returns 400 Bad Request."
+          },
+          "response": []
+        },
+        {
+          "name": "[PLACEHOLDER] Acronym & Multi-Query Expansion + RRF (Story 3 Tasks 3-4)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// PLACEHOLDER (Story 3 Tasks 3-4 — not yet implemented on main).",
+                  "// Update path/contract and enable assertions once Alex merges Tasks 3-4:",
+                  "//",
+                  "// pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "// const body = pm.response.json();",
+                  "// pm.test('acronyms expanded from classpath:acronyms.yml', () => {",
+                  "//   pm.expect(body.expandedQuery).to.include('Kubernetes');",
+                  "//   pm.expect(body.expandedQuery).to.include('HorizontalPodAutoscaler');",
+                  "//   pm.expect(body.expandedQuery).to.include('Role-Based Access Control');",
+                  "// });",
+                  "// pm.test('multi-query variants generated (up to APP_MULTI_QUERY_VARIANTS=3) and RRF fused', () => {",
+                  "//   pm.expect(body.variants).to.be.an('array').with.length.within(1, 3);",
+                  "//   pm.expect(body.results).to.be.an('array');",
+                  "// });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"Hi, can you please explain how K8s HPA and RBAC work?\",\n  \"filters\": {\n    \"is_latest\": \"true\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/query/expand",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "query",
+                "expand"
+              ]
+            },
+            "description": "PLACEHOLDER for Story 3 Tasks 3-4 (external acronym expansion from classpath:acronyms.yml + multi-query expansion with APP_MULTI_QUERY_VARIANTS=3, 1500ms timeout fallback, and Reciprocal Rank Fusion). Endpoint path and schema will be finalized when feat/retrieval-pre Tasks 3-4 are merged."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Retrieval Post-Processing & E2E",
+      "description": "Story 4 (retrieval-post): live endpoints for Cohere cross-encoder reranking (POST /rerank), neighbor stitching with token budget (POST /context), and grounded cited answers + exact \"I don’t know.\" out-of-scope refusal (POST /answer), plus Week 3 placeholders for the Golden Set evaluation harness (Task 4) and full E2E pipeline.",
+      "item": [
+        {
+          "name": "Rerank — Top-K Candidates with Citation Metadata (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('at most 5 results ranked 1..n', () => {",
+                  "  pm.expect(body.results.length).to.be.within(1, 5);",
+                  "  body.results.forEach((r, i) => pm.expect(r.rank).to.eql(i + 1));",
+                  "});",
+                  "pm.test('every result carries source, page, and chunkIndex', () => {",
+                  "  body.results.forEach(r => {",
+                  "    pm.expect(r.source).to.be.a('string').and.not.empty;",
+                  "    pm.expect(r.chunkIndex).to.be.a('number');",
+                  "    pm.expect(r).to.have.property('page');",
+                  "  });",
+                  "});",
+                  "pm.test('rerank outcome or fallbackReason is consistent', () => {",
+                  "  if (body.reranked) {",
+                  "    pm.expect(body.fallbackReason).to.be.null;",
+                  "    body.results.forEach(r => pm.expect(r.rerankScore).to.be.a('number'));",
+                  "  } else {",
+                  "    pm.expect(['MISSING_API_KEY', 'TIMEOUT', 'API_ERROR', 'INVALID_RESPONSE']).to.include(body.fallbackReason);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"{{sampleQuery}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/rerank",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "rerank"
+              ]
+            },
+            "description": "Retrieves top APP_RERANK_TOP_N=20 latest chunks and reranks to top APP_RERANK_TOP_K=5 using Cohere rerank-v3.5 (with graceful fallback to vector order when COHERE_API_KEY is absent or unavailable)."
+          },
+          "response": []
+        },
+        {
+          "name": "Context — Neighbor Stitching within Token Budget (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('totalTokens stays within tokenBudget', () => {",
+                  "  pm.expect(body.totalTokens).to.be.at.most(body.tokenBudget);",
+                  "});",
+                  "pm.test('passage token counts sum to totalTokens', () => {",
+                  "  const sum = body.passages.reduce((acc, p) => acc + p.tokenCount, 0);",
+                  "  pm.expect(sum).to.eql(body.totalTokens);",
+                  "});",
+                  "pm.test('stitched passages carry source, pages, chunkIndexes, and anchorChunkIndexes', () => {",
+                  "  pm.expect(body.passages.length).to.be.above(0);",
+                  "  body.passages.forEach(p => {",
+                  "    pm.expect(p.source).to.be.a('string').and.not.empty;",
+                  "    pm.expect(p.pages).to.be.an('array');",
+                  "    pm.expect(p.chunkIndexes).to.be.an('array').that.is.not.empty;",
+                  "    pm.expect(p.anchorChunkIndexes).to.be.an('array').that.is.not.empty;",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"{{sampleQuery}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/context",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "context"
+              ]
+            },
+            "description": "Runs vector search -> Cohere rerank -> neighbor stitching (chunk_index +/- 1) deduplicating overlap within APP_TOKEN_BUDGET=2500."
+          },
+          "response": []
+        },
+        {
+          "name": "Answer — In-Scope Grounded Answer with Mandatory Citations (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('question is answered (not refused) and LLM was called', () => {",
+                  "  pm.expect(body.refused, 'refusalReason=' + body.refusalReason).to.eql(false);",
+                  "  pm.expect(body.llmCalled).to.eql(true);",
+                  "});",
+                  "pm.test('answer includes inline [n] citation markers', () => {",
+                  "  pm.expect(body.answer).to.match(/\\[\\d+\\]/);",
+                  "});",
+                  "pm.test('every inline citation marker resolves to structured citations[]', () => {",
+                  "  const ids = body.citations.map(c => c.id);",
+                  "  const markers = [...body.answer.matchAll(/\\[(\\d+)\\]/g)].map(m => Number(m[1]));",
+                  "  markers.forEach(m => pm.expect(ids, 'marker [' + m + ']').to.include(m));",
+                  "});",
+                  "pm.test('citations carry docId, source, page, and chunkIndex', () => {",
+                  "  pm.expect(body.citations.length).to.be.above(0);",
+                  "  body.citations.forEach(c => {",
+                  "    pm.expect(c.docId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(c.source).to.be.a('string').and.not.empty;",
+                  "    pm.expect(c.chunkIndex).to.be.a('number');",
+                  "    pm.expect(c).to.have.property('page');",
+                  "  });",
+                  "});",
+                  "pm.test('relevance gate passed and context stayed within tokenBudget', () => {",
+                  "  pm.expect(body.relevance.passed).to.eql(true);",
+                  "  pm.expect(body.relevance.score).to.be.at.least(body.relevance.threshold);",
+                  "  pm.expect(body.contextTokens).to.be.at.most(body.tokenBudget);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"{{inScopeAnswerQuery}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/answer",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "description": "End-to-end grounded answer generation via POST /retrieval-post/answer. Verifies inline [n] markers resolve to structured citations with source, page, and chunkIndex."
+          },
+          "response": []
+        },
+        {
+          "name": "Answer — Out-of-Scope Question -> Exact \"I don’t know.\" (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('answer is exact refusal string \"I don\\u2019t know.\"', () => {",
+                  "  pm.expect(body.answer).to.eql('I don\\u2019t know.');",
+                  "});",
+                  "pm.test('refused with valid reason and empty citations', () => {",
+                  "  pm.expect(body.refused).to.eql(true);",
+                  "  pm.expect(['NO_CONTEXT', 'BELOW_THRESHOLD', 'MODEL_DECLINED', 'UNCITED', 'TOO_LONG']).to.include(body.refusalReason);",
+                  "  pm.expect(body.citations).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"{{outOfScopeQuery}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/answer",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "description": "Verifies an out-of-scope question is refused with the exact string \"I don’t know.\" (U+2019 apostrophe) and empty citations."
+          },
+          "response": []
+        },
+        {
+          "name": "Answer — Near-Domain Out-of-Scope -> Exact \"I don’t know.\" (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('answer is exact refusal string \"I don\\u2019t know.\"', () => {",
+                  "  pm.expect(body.answer).to.eql('I don\\u2019t know.');",
+                  "});",
+                  "pm.test('refused with empty citations', () => {",
+                  "  pm.expect(body.refused).to.eql(true);",
+                  "  pm.expect(body.citations).to.be.an('array').that.is.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"{{nearDomainOutOfScopeQuery}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/answer",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "description": "Verifies a near-domain cloud question not covered by the indexed corpus (EC2 t3.micro pricing) is refused with exact \"I don’t know.\"."
+          },
+          "response": []
+        },
+        {
+          "name": "Answer — Blank Query Validation Error (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('RFC 9457 ProblemDetail explains blank query', () => {",
+                  "  pm.expect(pm.response.json().detail).to.eql('query must not be blank');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/answer",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "description": "Verifies blank query input returns HTTP 400 Bad Request with RFC 9457 ProblemDetail."
+          },
+          "response": []
+        },
+        {
+          "name": "[PLACEHOLDER] Evaluation Harness — Golden Set Run (Story 4 Task 4)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// PLACEHOLDER (Story 4 Task 4 — planned for Week 3).",
+                  "// Update path/contract and enable assertions once Antonio implements the evaluation runner:",
+                  "//",
+                  "// pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "// const report = pm.response.json();",
+                  "// pm.test('evaluation gates met on golden-set.json (>= 35 questions)', () => {",
+                  "//   pm.expect(report.totalQuestions).to.be.at.least(35);",
+                  "//   pm.expect(report.recallAt5).to.be.at.least(0.80);",
+                  "//   pm.expect(report.mrr).to.be.at.least(0.70);",
+                  "//   pm.expect(report.faithfulness).to.be.at.least(0.90);",
+                  "// });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"goldenSetResource\": \"classpath:eval/golden-set.json\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/eval/run",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "eval",
+                "run"
+              ]
+            },
+            "description": "PLACEHOLDER for Story 4 Task 4 (Evaluation Harness executing classpath:eval/golden-set.json against gates Recall@5 >= 0.80, MRR >= 0.70, Faithfulness >= 0.90)."
+          },
+          "response": []
+        },
+        {
+          "name": "[PLACEHOLDER] E2E Chained RAG Query — Pre-Retrieval + Post-Retrieval (Week 3)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// PLACEHOLDER (Week 3 E2E Integration — retrieval-pre fused candidates -> retrieval-post).",
+                  "// Update endpoint/payload once Alex and Antonio finalize the cross-service candidate contract:",
+                  "//",
+                  "// pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "// const body = pm.response.json();",
+                  "// pm.test('grounded cited answer generated from filtered, normalized, RRF-fused candidates', () => {",
+                  "//   pm.expect(body.refused).to.eql(false);",
+                  "//   pm.expect(body.answer).to.match(/\\[\\d+\\]/);",
+                  "//   pm.expect(body.citations).to.be.an('array').that.is.not.empty;",
+                  "// });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"Hi, can you please explain how K8s RBAC works?\",\n  \"filters\": {\n    \"is_latest\": \"true\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/answer",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "description": "PLACEHOLDER for Week 3 end-to-end RAG flow connecting retrieval-pre (filter validation, normalization, acronym expansion, multi-query RRF) to retrieval-post (rerank, neighbor stitching, cited answer / refusal)."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
