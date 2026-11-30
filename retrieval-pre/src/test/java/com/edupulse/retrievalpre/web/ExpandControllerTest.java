@@ -94,6 +94,18 @@ class ExpandControllerTest {
                 .andExpect(jsonPath("$.results", hasSize(1)));
     }
 
+    @Test
+    void leadingSpacesDoNotCutTheQuery() throws Exception {
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc("a", 0.9)));
+        String text = "b".repeat(1000);
+
+        mvc(THREE_VARIANTS).perform(post("/query/expand")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\": \"" + " ".repeat(600) + text + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.normalized").value(text));
+    }
+
     // ---------- Failure flows ----------
 
     @Test

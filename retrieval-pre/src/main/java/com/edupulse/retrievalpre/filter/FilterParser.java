@@ -12,7 +12,12 @@ import org.springframework.stereotype.Component;
  * Format:
  *   ?doc_id=kubectl-quick-reference      -> doc_id EQ one value
  *   ?page=3,4                            -> page IN two values
+ *   ?source=https://host/a,b             -> source EQ one value (commas are kept, see below)
  *   ?logic=OR                            -> how conditions are combined (default AND)
+ *
+ * "source" is never split on commas: commas are legal in the HTTPS URLs stored by
+ * ingest-dynamic, so splitting would turn one URL into an IN that can never match.
+ * To filter on several documents at once, use doc_id=a,b.
  *
  * Anything that is not an allowed field (or "logic") is rejected.
  */
@@ -74,10 +79,14 @@ public class FilterParser {
             throw error("Empty value for field '" + field.key() + "'");
         }
 
-        // A comma means several values -> IN; otherwise a single value -> EQ.
+        // source: always one exact value, commas included (URLs may contain them).
+        // Other fields: a comma means several values -> IN; otherwise a single value -> EQ.
         // The -1 keeps empty items at the end, so "3,4," is rejected like "3,,4".
+        String[] parts = field == FilterField.SOURCE
+                ? new String[] {rawValue}
+                : rawValue.split(",", -1);
         List<String> values = new ArrayList<>();
-        for (String part : rawValue.split(",", -1)) {
+        for (String part : parts) {
             String value = part.trim();
             if (value.isEmpty()) {
                 throw error("Empty value in list for field '" + field.key() + "'");

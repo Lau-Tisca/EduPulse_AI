@@ -56,7 +56,9 @@ public class PreRetrievalService {
         // Invalid filters fail first (400), before any LLM or vector call.
         ValidatedFilter filter = filterParser.parse(filters);
 
-        String normalized = normalizer.normalize(rawQuery);
+        // Trimmed first: the 1000-char limit is checked on the trimmed text, and the
+        // normalizer truncates at 1000 before removing spaces.
+        String normalized = normalizer.normalize(rawQuery.trim());
         String expanded = acronymExpander.expand(normalized);
         MultiQueryExpander.Expansion expansion = multiQueryExpander.expand(expanded);
 

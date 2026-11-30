@@ -55,13 +55,13 @@ Validates metadata filters sent as URL parameters and returns the parsed `Valida
 | Parameter | Type | Notes |
 |---|---|---|
 | `doc_id` | text | e.g. `kubectl-quick-reference` (no `.pdf`) |
-| `source` | text | file name (e.g. `kubectl-quick-reference.pdf`) or full HTTPS URL from `ingest-dynamic`; max `1024` chars per value |
+| `source` | text | file name (e.g. `kubectl-quick-reference.pdf`) or full HTTPS URL from `ingest-dynamic`; max `1024` chars; **always one exact value** (commas are kept, never split) |
 | `page` | integer | |
 | `version` | integer | |
 | `is_latest` | `true` / `false` | |
 | `logic` | `AND` (default) / `OR` | how the conditions are combined |
 
-- One value → `EQ`; comma-separated values (`page=3,4`) → `IN` (max `20` values).
+- One value → `EQ`; comma-separated values (`page=3,4`) → `IN` (max `20` values). Exception: `source` is never split, because commas are legal in URLs. To filter several documents, use `doc_id=a,b`.
 - No filter (or only `logic`) → default `is_latest == true`.
 - Invalid field, value, or logic → `400` with `message`, `validFields`, `validOperators`.
 
@@ -86,6 +86,7 @@ GET /retrieval-pre/query/normalize?q=Hi, can you please tell me how HPA works?
 ```
 
 - Missing, blank, or longer than `1000` chars (after trimming) → `400` with `message` (same limit as `retrieval-post`'s `QueryValidator`).
+- The trimmed query is what gets normalized (`/query/normalize` and `/query/expand`), so leading spaces never cut real query characters; `raw` keeps the original input.
 
 ### `POST /query/expand`
 Full pre-retrieval pipeline (Tasks 1–4): filters → normalization → acronym expansion → multi-query variants → one pgvector search per query → RRF fusion.

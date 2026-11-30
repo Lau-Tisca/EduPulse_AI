@@ -42,6 +42,17 @@ class QueryControllerTest {
         assertThat(controller.normalize(q)).containsEntry("raw", q);
     }
 
+    @Test
+    void leadingSpacesDoNotCutTheQuery() {
+        // 600 spaces + 1000 chars passes validation (trimmed length 1000) and must not be cut to 400.
+        String text = "b".repeat(QueryController.MAX_QUERY_LENGTH);
+        String q = " ".repeat(600) + text;
+
+        Map<String, String> result = controller.normalize(q);
+
+        assertThat(result).containsEntry("raw", q).containsEntry("normalized", text);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "   \t  "})
     void blankQueryIsRejected(String q) {

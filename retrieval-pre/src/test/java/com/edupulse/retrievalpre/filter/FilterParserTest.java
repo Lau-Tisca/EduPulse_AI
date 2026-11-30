@@ -175,4 +175,32 @@ class FilterParserTest {
 
         assertThat(filter.conditions().get(0).values()).containsExactly(url);
     }
+
+    @Test
+    void sourceUrlWithCommasStaysOneExactValue() {
+        // Commas are legal in URLs: splitting would create an IN that never matches.
+        String url = "https://kubernetes.io/docs/a,b?x=1,2";
+
+        ValidatedFilter.Condition condition = parser.parse(params("source", url)).conditions().get(0);
+
+        assertThat(condition.operator()).isEqualTo(FilterOperator.EQ);
+        assertThat(condition.values()).containsExactly(url);
+    }
+
+    @Test
+    void otherFieldsStillSplitOnCommas() {
+        ValidatedFilter.Condition condition = parser.parse(params("doc_id", "a, b")).conditions().get(0);
+
+        assertThat(condition.operator()).isEqualTo(FilterOperator.IN);
+        assertThat(condition.values()).containsExactly("a", "b");
+    }
+
+    @Test
+    void sourceOverMaxLengthIsStillRejected() {
+        String url = "https://kubernetes.io/" + "a,".repeat(FilterParser.MAX_VALUE_LENGTH);
+
+        assertThatThrownBy(() -> parser.parse(params("source", url)))
+                .isInstanceOf(InvalidFilterException.class)
+                .hasMessageContaining("too long");
+    }
 }

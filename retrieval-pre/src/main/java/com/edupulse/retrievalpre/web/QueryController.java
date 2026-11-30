@@ -28,8 +28,10 @@ public class QueryController {
     @GetMapping("/query/normalize")
     public Map<String, String> normalize(@RequestParam("q") String q) {
         QueryValidator.validate("q", q);
+        // The limit was checked on the trimmed text, so normalize the trimmed text too:
+        // otherwise leading spaces would make the normalizer cut real query characters.
         return Map.of(
                 "raw", q,
-                "normalized", queryNormalizer.normalize(q));
+                "normalized", queryNormalizer.normalize(q.trim()));
     }
 }
