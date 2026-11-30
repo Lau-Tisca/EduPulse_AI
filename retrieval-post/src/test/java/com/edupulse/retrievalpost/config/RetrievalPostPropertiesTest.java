@@ -44,6 +44,17 @@ class RetrievalPostPropertiesTest {
     }
 
     @Test
+    void evalDefaultsAndInvalidDelayFallsBackToZero() {
+        RetrievalPostProperties.Eval defaults = new RetrievalPostProperties(null, 2500, 0.65, 0.30, null).eval();
+        assertThat(defaults.goldenSetResource()).isEqualTo("classpath:eval/golden-set.json");
+        assertThat(defaults.delayMs()).isZero();
+
+        assertThat(new RetrievalPostProperties.Eval(" ", -1).delayMs()).isZero();
+        assertThat(new RetrievalPostProperties.Eval(null, 120_000).delayMs()).isZero();
+        assertThat(new RetrievalPostProperties.Eval("classpath:eval/x.json", 6000).delayMs()).isEqualTo(6000);
+    }
+
+    @Test
     void clampsTopKToTopN() {
         assertThat(rerank(3, 5, 3000).topK()).isEqualTo(3);
     }

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "questions": [
+    { "id": "in-001", "question": "How do I roll back a deployment?", "inScope": true, "relevant": [] }
+  ]
+}

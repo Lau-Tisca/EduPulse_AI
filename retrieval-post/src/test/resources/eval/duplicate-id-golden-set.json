@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "questions": [
+    { "id": "oos-001", "question": "Cookies?", "inScope": false },
+    { "id": "oos-001", "question": "Weather?", "inScope": false }
+  ]
+}

@@ -1247,7 +1247,7 @@
     },
     {
       "name": "3. Retrieval Post-Processing & E2E",
-      "description": "Story 4 (retrieval-post): live endpoints for Cohere cross-encoder reranking (POST /rerank), neighbor stitching with token budget (POST /context), and grounded cited answers + exact \"I don’t know.\" out-of-scope refusal (POST /answer), plus Week 3 placeholders for the Golden Set evaluation harness (Task 4) and full E2E pipeline.",
+      "description": "Story 4 (retrieval-post): live endpoints for Cohere cross-encoder reranking (POST /rerank), neighbor stitching with token budget (POST /context), and grounded cited answers + exact \"I don’t know.\" out-of-scope refusal (POST /answer), the golden-set evaluation harness with Recall@5 / MRR / Faithfulness gates (POST /eval/run, Task 4), plus a Week 3 placeholder for the full E2E pipeline.",
       "item": [
         {
           "name": "Rerank — Top-K Candidates with Citation Metadata (200)",
@@ -1598,24 +1598,17 @@
           "response": []
         },
         {
-          "name": "[PLACEHOLDER] Evaluation Harness — Golden Set Run (Story 4 Task 4)",
+          "name": "Evaluation Harness — Unknown Question Id (400 Bad Request)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// PLACEHOLDER (Story 4 Task 4 — planned for Week 3).",
-                  "// Update path/contract and enable assertions once Antonio implements the evaluation runner:",
-                  "//",
-                  "// pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "// const report = pm.response.json();",
-                  "// pm.test('evaluation gates met on golden-set.json (>= 35 questions)', () => {",
-                  "//   pm.expect(report.totalQuestions).to.be.at.least(35);",
-                  "//   pm.expect(report.recallAt5).to.be.at.least(0.80);",
-                  "//   pm.expect(report.mrr).to.be.at.least(0.70);",
-                  "//   pm.expect(report.faithfulness).to.be.at.least(0.90);",
-                  "// });"
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('problem detail names the unknown id', () => {",
+                  "  pm.expect(pm.response.json().detail).to.include('does-not-exist');",
+                  "});"
                 ]
               }
             }
@@ -1630,7 +1623,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"goldenSetResource\": \"classpath:eval/golden-set.json\"\n}",
+              "raw": "{\n  \"questionIds\": [\"kubectl-001\", \"does-not-exist\"]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1648,7 +1641,74 @@
                 "run"
               ]
             },
-            "description": "PLACEHOLDER for Story 4 Task 4 (Evaluation Harness executing classpath:eval/golden-set.json against gates Recall@5 >= 0.80, MRR >= 0.70, Faithfulness >= 0.90)."
+            "description": "Unknown golden question ids are rejected with 400 before any Gemini, Cohere or vector call is made."
+          },
+          "response": []
+        },
+        {
+          "name": "Evaluation Harness — Golden Set Run, Quality Gates Met (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const report = pm.response.json();",
+                  "pm.test('whole golden set evaluated (>= 35 questions, >= 10 out-of-scope) without errors', () => {",
+                  "  pm.expect(report.totalQuestions).to.be.at.least(35);",
+                  "  pm.expect(report.outOfScopeQuestions).to.be.at.least(10);",
+                  "  pm.expect(report.questions).to.be.an('array').with.lengthOf(report.totalQuestions);",
+                  "  pm.expect(report.errors).to.eql(0);",
+                  "});",
+                  "pm.test('Recall@5 >= 0.80', () => pm.expect(report.recallAt5).to.be.at.least(0.80));",
+                  "pm.test('MRR >= 0.70', () => pm.expect(report.mrr).to.be.at.least(0.70));",
+                  "pm.test('Faithfulness >= 0.90', () => pm.expect(report.faithfulness).to.be.at.least(0.90));",
+                  "pm.test('out-of-scope questions refused with exact \"I don’t know.\"', () => {",
+                  "  pm.expect(report.outOfScopeRefusalAccuracy).to.eql(1);",
+                  "});",
+                  "pm.test('all agreed gates passed', () => {",
+                  "  pm.expect(report.gates.recallAt5.passed).to.eql(true);",
+                  "  pm.expect(report.gates.mrr.passed).to.eql(true);",
+                  "  pm.expect(report.gates.faithfulness.passed).to.eql(true);",
+                  "  pm.expect(report.passed).to.eql(true);",
+                  "});",
+                  "console.log(`Eval: recall@5=${report.recallAt5} mrr=${report.mrr} faithfulness=${report.faithfulness} ` +",
+                  "  `inScopeAnswerRate=${report.inScopeAnswerRate} oosRefusal=${report.outOfScopeRefusalAccuracy} ` +",
+                  "  `rerankFallbacks=${report.rerankFallbacks} durationMs=${report.durationMs}`);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/eval/run",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "eval",
+                "run"
+              ]
+            },
+            "description": "Story 4 Task 4 — runs every question of classpath:eval/golden-set.json through the /answer pipeline (vector search -> Cohere rerank -> neighbor stitching -> relevance gate -> cited answer) and checks the agreed gates: Recall@5 >= 0.80, MRR >= 0.70, Faithfulness >= 0.90 (LLM judge over non-refused answers), plus exact \"I don’t know.\" for every out-of-scope question.\n\nSlow and paid: ~40 Gemini answers + ~30 judge calls + ~40 Cohere calls, about 1.5-3 minutes. Send {\"questionIds\": [\"kubectl-001\", \"oos-001\"]} to run a subset. With a Cohere trial key (~10 req/min) some questions fall back to vector order (see rerankFallbacks); set APP_EVAL_DELAY_MS=6000 to space the calls, keeping the run under the gateway's 5 min response timeout. A second run while one is in progress returns 409."
           },
           "response": []
         },

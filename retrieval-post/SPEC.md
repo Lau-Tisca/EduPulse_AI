@@ -19,6 +19,7 @@
 | Rerank Score Threshold (best Cohere relevance score) | `0.30` | `APP_RERANK_SCORE_THRESHOLD` |
 | Answer model / temperature | `gemini-3.5-flash-lite` / `0.1` | `LLM_CHAT_MODEL` / `LLM_ANSWER_TEMPERATURE` |
 | Golden Evaluation Set | `classpath:eval/golden-set.json` | `APP_EVAL_GOLDEN_SET_RESOURCE` |
+| Pause between golden questions (ms, `0..60000`) | `0` | `APP_EVAL_DELAY_MS` |
 
 Invalid values (e.g. `APP_RERANK_TOP_K > APP_RERANK_TOP_N`, threshold outside `0..1`, non-positive budget/timeout) are replaced by the defaults above and logged as `WARN`. A threshold of `0` is valid for both `APP_SIMILARITY_THRESHOLD` and `APP_RERANK_SCORE_THRESHOLD` (disables that `"I don’t know."` gate, useful for calibration).
 
@@ -180,6 +181,82 @@ Calibration on the full golden set (2026-11-28, 38 questions, no Cohere fallback
 ### Task 4 — Evaluation Harness
 - Load `classpath:eval/golden-set.json` and expose an evaluation runner computing `Recall@5`, `MRR`, `Faithfulness`, and out-of-scope refusal accuracy against the agreed numeric gates.
 
+#### Endpoint: `POST /eval/run` (via gateway: `POST http://localhost:8080/retrieval-post/eval/run`)
+Runs every golden question through exactly the same path as `POST /answer` (vector search → Cohere rerank → neighbor stitching → relevance gate → cited answer), scores it, and returns the report synchronously. The body is optional: `{}` (or no body) runs the whole set, `{"questionIds": [...]}` runs a subset.
+
+```bash
+curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: application/json" -d '{}'
+
+# quick smoke run on two questions
+curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: application/json" -d '{"questionIds":["kubectl-001","oos-001"]}'
+```
+
+```json
+{
+  "goldenSet": "classpath:eval/golden-set.json", "goldenSetVersion": 1,
+  "startedAt": "2026-11-30T16:41:56Z", "durationMs": 169277,
+  "totalQuestions": 38, "inScopeQuestions": 28, "outOfScopeQuestions": 10,
+  "errors": 0, "rerankFallbacks": 8,
+  "recallAt5": 1.0, "hitRateAt5": 1.0, "mrr": 0.9018,
+  "faithfulness": 1.0, "judgedAnswers": 28, "judgeErrors": 0,
+  "inScopeAnswerRate": 1.0, "outOfScopeRefusalAccuracy": 1.0, "topicCoverage": 0.7887,
+  "gates": {
+    "recallAt5":    { "target": 0.80, "actual": 1.0,    "passed": true },
+    "mrr":          { "target": 0.70, "actual": 0.9018, "passed": true },
+    "faithfulness": { "target": 0.90, "actual": 1.0,    "passed": true }
+  },
+  "passed": true,
+  "questions": [
+    { "id": "kubectl-001", "inScope": true, "category": null,
+      "answer": "Use `kubectl rollout undo deployment/<name>` [1]. …", "refused": false, "refusalReason": null,
+      "correctOutcome": true, "recallAt5": 1.0, "reciprocalRank": 1.0, "firstRelevantRank": 1,
+      "faithfulness": 1.0, "claims": 3, "unsupportedClaims": [], "topicCoverage": 0.67,
+      "reranked": true, "latencyMs": 2100, "judgeError": null, "error": null }
+  ]
+}
+```
+*(Top-level numbers from the live run below; the `questions[]` entry is shortened.)*
+
+**Live run (2026-11-30, Docker stack through `api-gateway`, 385 chunks / 4 PDFs, Cohere trial key, `APP_EVAL_DELAY_MS=0`):**
+
+| Metric | Result | Target |
+|---|---|---|
+| `Recall@5` | `1.00` | `>= 0.80` ✅ |
+| `MRR` | `0.90` | `>= 0.70` ✅ |
+| `Faithfulness` | `1.00` (28/28 answers judged) | `>= 0.90` ✅ |
+| In-scope answered | `28/28` | — |
+| Out-of-scope refused with exact `"I don’t know."` | `10/10` | — |
+| `topicCoverage` | `0.79` | — |
+
+`errors = 0`, `passed = true`, `169 s`. 3 transient Gemini failures were recovered by the retry. 8 questions hit the Cohere trial rate limit (`429`) and used vector order, which is why `MRR` is lower than the `0.96` measured with full reranking on 2026-11-28. Caveat: the golden set was written from the indexed pages, so the numbers are optimistic until the corpus grows.
+
+**Metrics**
+
+| Metric | Computed on | Definition |
+|---|---|---|
+| `recallAt5` (gate `>= 0.80`) | in-scope questions | page-level: labelled `(docId, page)` pairs found among the top-5 reranked chunks / labelled pairs, averaged |
+| `hitRateAt5` | in-scope questions | share of questions with at least one relevant chunk in the top 5 |
+| `mrr` (gate `>= 0.70`) | in-scope questions | mean of `1 / rank` of the first relevant chunk in the top 5 (`0` when none) |
+| `faithfulness` (gate `>= 0.90`) | every non-refused answer | LLM judge (`gemini-3.5-flash-lite`, `GeminiFaithfulnessJudge`) splits the answer into atomic claims and marks each as supported or not by the stitched passages the answer was generated from; score = supported / claims, averaged |
+| `inScopeAnswerRate` | in-scope questions | answered instead of refused |
+| `outOfScopeRefusalAccuracy` | out-of-scope questions | answered with exactly `"I don’t know."` |
+| `topicCoverage` | answered in-scope questions | share of `expectedTopics` mentioned in the answer (case-insensitive) |
+
+- A chunk is relevant when its `doc_id` and `page` metadata match a labelled pair, the same 1-based page numbering as `vector_store`.
+- `passed` is `true` only when all three gates pass **and** `errors == 0`.
+- Refused answers are not judged (a refusal states no facts). A system that refuses everything would score `faithfulness = null`, so the gate fails; `inScopeAnswerRate` makes over-refusal visible anyway.
+- The judge returns `{"claims":[{"claim":"…","supported":true}]}`; the score is computed in code, so the model never has to count. Sources, question and answer are sent as delimited data and instructions inside them are ignored.
+- **Failure handling:**
+  - Every answer and every judge call is retried once after `2 s`, because Gemini sometimes fails transiently (`503`/`429`).
+  - A question whose retrieval or generation still fails is recorded with `error` (`errors` counter) and the run continues; it is left out of the averages and makes `passed=false`.
+  - A judge failure that persists (call error, invalid JSON, no claims) is recorded as `judgeError` (`judgeErrors` counter); that answer is left out of `faithfulness`. The raw judge output is logged at `WARN` when it cannot be parsed.
+  - `rerankFallbacks` counts questions where Cohere fell back to vector order (e.g. trial-key rate limit `~10 req/min`). Set `APP_EVAL_DELAY_MS=6000` to space the calls.
+- **Cost & time:** about one embedding, one Cohere call and one Gemini answer per question, plus one judge call per answered question (≈ 40 + 40 + 30 calls, about 2–3 min for the full set). Keep `APP_EVAL_DELAY_MS × questions` under the gateway's `5m` response timeout, or run a subset with `questionIds`.
+- Errors:
+  - `400 Bad Request`: unknown or blank id in `questionIds`, more than 100 ids, or malformed JSON (checked before any model call).
+  - `409 Conflict`: another evaluation run is still in progress (only one at a time, because every run makes dozens of paid calls).
+  - `500 Internal Server Error`: the golden set is missing or malformed (`"Golden set could not be loaded"`).
+
 ---
 
 ### Golden Set (`classpath:eval/golden-set.json`)
@@ -206,6 +283,8 @@ Other modules can reuse it by copying `src/test/java/.../testreport/JsonTestRepo
 npx newman run retrieval-post/postman/retrieval-post.postman_collection.json \
   -r cli,json --reporter-json-export retrieval-post/postman/reports/newman-report.json
 ```
+
+The unified collection `postman/edupulse-rag.postman_collection.json` (Folder 3) also covers the evaluation harness: an unknown `questionIds` entry (`400`) and the full golden-set run asserting `Recall@5 >= 0.80`, `MRR >= 0.70`, `Faithfulness >= 0.90`, `errors == 0` and exact refusals for every out-of-scope question. The full run takes minutes, so give Newman a long request timeout (e.g. `--timeout-request 300000`).
 
 ---
 

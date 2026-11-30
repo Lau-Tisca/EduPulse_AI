@@ -40,7 +40,7 @@ public record RetrievalPostProperties(
                     rerankScoreThreshold, DEFAULT_RERANK_SCORE_THRESHOLD);
         }
         if (eval == null) {
-            eval = new Eval(null);
+            eval = new Eval(null, 0);
         }
     }
 
@@ -108,10 +108,23 @@ public record RetrievalPostProperties(
         }
     }
 
-    public record Eval(String goldenSetResource) {
+    /**
+     * Evaluation harness settings (Story 4 — Task 4).
+     *
+     * @param goldenSetResource Spring resource location of the golden set
+     * @param delayMs           pause between two golden questions; spaces out Cohere/Gemini calls for rate-limited
+     *                          (trial) API keys. {@code 0} runs the questions back to back.
+     */
+    public record Eval(String goldenSetResource, long delayMs) {
+        public static final String DEFAULT_GOLDEN_SET_RESOURCE = "classpath:eval/golden-set.json";
+        public static final long MAX_DELAY_MS = 60_000;
+
         public Eval {
             if (goldenSetResource == null || goldenSetResource.isBlank()) {
-                goldenSetResource = "classpath:eval/golden-set.json";
+                goldenSetResource = DEFAULT_GOLDEN_SET_RESOURCE;
+            }
+            if (delayMs < 0 || delayMs > MAX_DELAY_MS) {
+                delayMs = replaced("APP_EVAL_DELAY_MS (expected 0.." + MAX_DELAY_MS + ")", delayMs, 0L);
             }
         }
     }
