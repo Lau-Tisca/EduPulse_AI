@@ -49,7 +49,7 @@
       "request": {
         "method": "GET",
         "url": {
-          "raw": "{{baseUrl}}/retrieval-pre/filters/validate?source=kubectl-quick-reference",
+          "raw": "{{baseUrl}}/retrieval-pre/filters/validate?doc_id=kubectl-quick-reference",
           "host": [
             "{{baseUrl}}"
           ],
@@ -60,7 +60,7 @@
           ],
           "query": [
             {
-              "key": "source",
+              "key": "doc_id",
               "value": "kubectl-quick-reference"
             }
           ]
@@ -74,8 +74,8 @@
             "exec": [
               "pm.test('status is 200', () => pm.response.to.have.status(200));",
               "const c = pm.response.json().conditions[0];",
-              "pm.test('EQ on source', () => {",
-              "  pm.expect(c.field).to.eql('source');",
+              "pm.test('EQ on doc_id', () => {",
+              "  pm.expect(c.field).to.eql('doc_id');",
               "  pm.expect(c.operator).to.eql('EQ');",
               "});"
             ]
@@ -88,7 +88,7 @@
       "request": {
         "method": "GET",
         "url": {
-          "raw": "{{baseUrl}}/retrieval-pre/filters/validate?source=kubectl-quick-reference&page=3,4&logic=OR",
+          "raw": "{{baseUrl}}/retrieval-pre/filters/validate?doc_id=kubectl-quick-reference&page=3,4&logic=OR",
           "host": [
             "{{baseUrl}}"
           ],
@@ -99,7 +99,7 @@
           ],
           "query": [
             {
-              "key": "source",
+              "key": "doc_id",
               "value": "kubectl-quick-reference"
             },
             {
@@ -336,6 +336,85 @@
             "type": "text/javascript",
             "exec": [
               "pm.test('status is 400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Normalize: blank q -> 400",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/retrieval-pre/query/normalize?q=%20%20%20",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "retrieval-pre",
+            "query",
+            "normalize"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "%20%20%20"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('message explains the problem', () => pm.expect(pm.response.json().message).to.eql('q must not be blank'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Normalize: q longer than 1000 chars -> 400",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/retrieval-pre/query/normalize?q={{longQuery}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "retrieval-pre",
+            "query",
+            "normalize"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "{{longQuery}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('longQuery', 'a'.repeat(1001));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('status is 400', () => pm.response.to.have.status(400));",
+              "pm.test('message mentions the limit', () => pm.expect(pm.response.json().message).to.include('at most 1000'));"
             ]
           }
         }

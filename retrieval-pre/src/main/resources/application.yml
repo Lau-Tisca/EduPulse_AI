@@ -49,3 +49,9 @@ app:
     variants: ${APP_MULTI_QUERY_VARIANTS:3}
     timeout-ms: ${APP_MULTI_QUERY_TIMEOUT_MS:1500}
   acronyms-resource: ${APP_ACRONYMS_RESOURCE:classpath:acronyms.yml}
+  retrieval:
+    # pgvector hits per query (expanded query + each variant), before fusion.
+    top-k-per-query: ${APP_RETRIEVAL_TOP_K_PER_QUERY:20}
+    # Fused candidates returned = the reranker input size of retrieval-post.
+    fused-top-n: ${APP_RERANK_TOP_N:20}
+    rrf-k: ${APP_RRF_K:60}

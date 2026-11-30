@@ -158,9 +158,48 @@ class FilterParserTest {
 
     @Test
     void tooLongValueIsRejected() {
-        String longValue = "a".repeat(201);
+        String longValue = "a".repeat(FilterParser.MAX_VALUE_LENGTH + 1);
 
         assertThatThrownBy(() -> parser.parse(params("source", longValue)))
+                .isInstanceOf(InvalidFilterException.class)
+                .hasMessageContaining("too long");
+    }
+
+    @Test
+    void longDynamicSourceUrlIsAccepted() {
+        // ingest-dynamic stores full HTTPS URLs in "source"; they can be longer than 200 chars.
+        String url = "https://raw.githubusercontent.com/kubernetes/website/main/content/en/docs/"
+                + "a".repeat(400) + ".md";
+
+        ValidatedFilter filter = parser.parse(params("source", url));
+
+        assertThat(filter.conditions().get(0).values()).containsExactly(url);
+    }
+
+    @Test
+    void sourceUrlWithCommasStaysOneExactValue() {
+        // Commas are legal in URLs: splitting would create an IN that never matches.
+        String url = "https://kubernetes.io/docs/a,b?x=1,2";
+
+        ValidatedFilter.Condition condition = parser.parse(params("source", url)).conditions().get(0);
+
+        assertThat(condition.operator()).isEqualTo(FilterOperator.EQ);
+        assertThat(condition.values()).containsExactly(url);
+    }
+
+    @Test
+    void otherFieldsStillSplitOnCommas() {
+        ValidatedFilter.Condition condition = parser.parse(params("doc_id", "a, b")).conditions().get(0);
+
+        assertThat(condition.operator()).isEqualTo(FilterOperator.IN);
+        assertThat(condition.values()).containsExactly("a", "b");
+    }
+
+    @Test
+    void sourceOverMaxLengthIsStillRejected() {
+        String url = "https://kubernetes.io/" + "a,".repeat(FilterParser.MAX_VALUE_LENGTH);
+
+        assertThatThrownBy(() -> parser.parse(params("source", url)))
                 .isInstanceOf(InvalidFilterException.class)
                 .hasMessageContaining("too long");
     }

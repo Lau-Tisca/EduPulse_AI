@@ -39,8 +39,27 @@
 ---
 
 ## Alex — Branch: `feat/retrieval-pre`
-- **Done:** *(pending Week 2 update)*
-- **In Progress:** Story 3 Tasks 3 & 4 (external acronym expansion from `classpath:acronyms.yml`, multi-query expansion + RRF fusion).
+- **Done:**
+  - **PM alignment issue (pgvector & versioning):**
+    - `ValidatedFilter.toExpression()` builds the Spring AI `Filter.Expression` with typed values (`is_latest` → `Boolean`, `page` / `version` → `Integer`).
+    - When neither `is_latest` nor `version` is given, the grouped client filter is wrapped with an outer `AND is_latest == true` (`logic=OR` stays `(a || b) && is_latest == true`). Verified against `PgVectorFilterExpressionConverter`.
+    - `FilterParser.MAX_VALUE_LENGTH` raised `200` → `1024` for `ingest-dynamic` HTTPS `source` URLs.
+    - `GET /query/normalize` returns `400` on blank or `> 1000`-char `q` (same limit as `retrieval-post`).
+    - Postman: `source=kubectl-quick-reference` → `doc_id=kubectl-quick-reference`, plus blank and too-long `q` requests. `/filters/validate` and `/query/normalize` documented in `retrieval-pre/SPEC.md`.
+    - `mvn test -pl retrieval-pre` → `74/74` passing.
+  - **Story 3 — Task 3 (external acronym expansion):** `AcronymExpander` loads `classpath:acronyms.yml` (`APP_ACRONYMS_RESOURCE`) with SnakeYAML `SafeConstructor` and fails at startup if the file is missing or malformed. It does whole-word, case-insensitive, ReDoS-safe matching (`K8s` → `K8s (Kubernetes)`), leaves unknown tokens untouched, and is idempotent.
+  - **Story 3 — Task 4 (multi-query + RRF):**
+    - `MultiQueryExpander` asks Gemini for `3` variants within `1500 ms`, cleans the answer, and falls back to the single query on timeout, error or an empty answer.
+    - `MultiQueryRetriever` runs parallel pgvector searches with the typed filter expression and skips a failing query (`503` if all fail).
+    - `RrfFusion` uses `k=60` and returns the top `APP_RERANK_TOP_N=20` candidates.
+    - New endpoint `POST /query/expand` runs the full Story 3 pipeline.
+  - **Unified Postman collection (issue #7, Folder 2):** replaced the Story 3 Tasks 3–4 placeholder with 4 live `/query/expand` requests:
+    - acronyms + multi-query + RRF;
+    - `doc_id` filter + default `is_latest`;
+    - blank query `400`;
+    - invalid filter `400`.
+  - `mvn test -pl retrieval-pre` → `115/115` passing. New success/failure tests for the acronym expander, multi-query timeout/fallback, RRF, retriever and `/query/expand`.
+- **In Progress:** Live run of Folder 2 (`/query/expand`) through `api-gateway` on the Docker stack; agree the `retrieval-pre` → `retrieval-post` candidate contract with Antonio for Week 3 E2E.
 - **Blockers:** None reported.
 
 ---
