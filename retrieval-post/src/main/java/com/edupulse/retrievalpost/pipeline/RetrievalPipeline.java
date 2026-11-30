@@ -50,11 +50,14 @@ public class RetrievalPipeline {
         return rerank(query, Map.of());
     }
 
-    /** Candidates + rerank + neighbor stitching within the token budget (Tasks 1–2). */
+    /**
+     * Candidates + rerank + neighbor stitching within the token budget (Tasks 1–2). The filters also constrain the
+     * stitched neighbors, so the context never contains chunks outside them (e.g. other pages).
+     */
     public PipelineResult context(String query, Map<String, String> filters) {
         long startedAt = System.nanoTime();
         PipelineResult reranked = rerank(query, filters);
-        StitchedContext context = stitchingService.stitch(reranked.rerank().results());
+        StitchedContext context = stitchingService.stitch(reranked.rerank().results(), filters);
         log.info("Context pipeline completed: source={}, candidates={}, reranked={}, passages={}, totalTokens={}, "
                         + "latencyMs={}", reranked.retrieval().source(), reranked.candidates(),
                 reranked.rerank().reranked(), context.passages().size(), context.totalTokens(),

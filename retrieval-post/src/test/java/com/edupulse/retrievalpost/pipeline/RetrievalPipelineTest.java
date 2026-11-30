@@ -67,7 +67,7 @@ class RetrievalPipelineTest {
         StitchedContext stitched = new StitchedContext(List.of(), 0, 2500, 0, true);
         when(retriever.retrieve("q", Map.of())).thenReturn(CANDIDATES);
         when(rerankService.rerank("q", candidates)).thenReturn(rerankResult);
-        when(stitchingService.stitch(hits)).thenReturn(stitched);
+        when(stitchingService.stitch(hits, Map.of())).thenReturn(stitched);
 
         PipelineResult result = pipeline.context("q");
 
@@ -78,14 +78,15 @@ class RetrievalPipelineTest {
     }
 
     @Test
-    void forwardsFiltersToTheCandidateSource() {
-        Map<String, String> filters = Map.of("doc_id", "kubectl-quick-reference");
+    void forwardsFiltersToTheCandidateSourceAndToNeighborStitching() {
+        Map<String, String> filters = Map.of("doc_id", "kubectl-quick-reference", "page", "7");
         when(retriever.retrieve("q", filters)).thenReturn(CANDIDATES);
         when(rerankService.rerank("q", candidates)).thenReturn(rerankResult);
-        when(stitchingService.stitch(hits)).thenReturn(new StitchedContext(List.of(), 0, 2500, 0, true));
+        when(stitchingService.stitch(hits, filters)).thenReturn(new StitchedContext(List.of(), 0, 2500, 0, true));
 
         assertThat(pipeline.context("q", filters).candidates()).isEqualTo(2);
         verify(retriever).retrieve("q", filters);
+        verify(stitchingService).stitch(hits, filters);
     }
 
     @Test

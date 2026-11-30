@@ -235,6 +235,64 @@ class NeighborStitchingServiceTest {
                 .containsExactly(List.of(4), List.of(4, 5, 6));
     }
 
+    @Test
+    void pageFilterKeepsOnlyNeighborsOnTheRequestedPages() {
+        stubRepositoryWithDocument(); // hit 5 and neighbor 4 are on page 12, neighbor 6 on page 13
+
+        StitchedContext context = service(2500).stitch(List.of(hit(1, 5, 0.9)), Map.of("page", "12"));
+
+        StitchedPassage passage = context.passages().getFirst();
+        assertThat(passage.chunkIndexes()).containsExactly(4, 5);
+        assertThat(passage.pages()).containsExactly(12);
+        assertThat(passage.text()).doesNotContain("body6");
+    }
+
+    @Test
+    void pageFilterWithSeveralPagesKeepsNeighborsOnAnyOfThem() {
+        stubRepositoryWithDocument();
+
+        StitchedContext context = service(2500).stitch(List.of(hit(1, 5, 0.9)), Map.of("page", "12, 13"));
+
+        assertThat(context.passages().getFirst().chunkIndexes()).containsExactly(4, 5, 6);
+    }
+
+    @Test
+    void filtersOnPerDocumentFieldsDoNotRestrictNeighbors() {
+        stubRepositoryWithDocument();
+
+        StitchedContext context = service(2500).stitch(List.of(hit(1, 5, 0.9)),
+                Map.of("doc_id", "k8s", "source", "k8s.pdf", "is_latest", "true"));
+
+        assertThat(context.passages().getFirst().chunkIndexes()).containsExactly(4, 5, 6);
+    }
+
+    @Test
+    void unparsablePageFilterAddsNoNeighbors() {
+        stubRepositoryWithDocument();
+
+        StitchedContext context = service(2500).stitch(List.of(hit(1, 5, 0.9)), Map.of("page", "iv"));
+
+        assertThat(context.passages().getFirst().chunkIndexes()).containsExactly(5);
+    }
+
+    @Test
+    void neighborWithoutPageIsExcludedUnderAPageFilter() {
+        when(repository.findByChunkIndexes(eq("k8s"), eq(1), anyCollection())).thenReturn(Map.of(
+                4, new NeighborChunk("id-4", "k8s", 1, "k8s.pdf", null, 4, chunkText(4)),
+                6, neighbor(6)));
+
+        StitchedContext context = service(2500).stitch(List.of(hit(1, 5, 0.9)), Map.of("page", "12,13"));
+
+        assertThat(context.passages().getFirst().chunkIndexes()).containsExactly(5, 6);
+    }
+
+    @Test
+    void allowedPagesIsNullWithoutAPageFilter() {
+        assertThat(NeighborStitchingService.allowedPages(null)).isNull();
+        assertThat(NeighborStitchingService.allowedPages(Map.of("doc_id", "k8s"))).isNull();
+        assertThat(NeighborStitchingService.allowedPages(Map.of("page", "3,4"))).containsExactlyInAnyOrder(3, 4);
+    }
+
     private static int occurrences(String text, String needle) {
         return Arrays.stream(text.split(java.util.regex.Pattern.quote(needle), -1)).toList().size() - 1;
     }

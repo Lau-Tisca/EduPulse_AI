@@ -141,6 +141,7 @@ curl -X POST http://localhost:8080/retrieval-post/context \
 
 **Stitching rules**
 - Neighbors (`chunk_index ± 1`, same `doc_id` + `version`) are loaded by position from `vector_store` (no embedding call).
+- Request `filters` also apply to neighbors. `doc_id`, `version`, `source` and `is_latest` are the same for every chunk of a document version, so neighbors always satisfy them. `page` differs per chunk: with a `page` filter only neighbors on one of the requested pages (and with a known page) are stitched, so `/context`, `/answer` and their citations never include pages outside the filter. Under `logic=OR` this is stricter than the filter itself, never looser.
 - Adjacent/overlapping chunks are merged into one contiguous passage; each chunk appears once and the text repeated by ingestion overlap (`APP_CHUNK_OVERLAP`) is removed when joining.
 - Token budget (`APP_TOKEN_BUDGET`, counted with the same CL100K tokenizer as ingestion): reranked hits first in rank order (a hit that does not fit is dropped whole → `droppedHits`), then neighbors in the order of their hit's rank. Each addition is charged by the tokens of the stitched text it actually adds (overlap removed), so `totalTokens <= tokenBudget` holds exactly.
 - Neighbor metadata is matched as text (no SQL casts), so malformed metadata of other documents cannot break the lookup; unparsable `page` values become `null`.
