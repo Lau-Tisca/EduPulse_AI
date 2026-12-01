@@ -4,10 +4,29 @@
 
 ---
 
-## Laurențiu (PM & Architect)
+## Laurențiu (PM & Architect) — Branch: `feat/week3-gateway-hardening`
 - **Done:**
+  - Reviewed and merged teammate PRs into `main`: Alex's Week 2 PR (#9, `feat/retrieval-pre`) and Antonio's Week 3 PRs (#10 evaluation harness, #11 `retrieval-pre -> retrieval-post` E2E integration).
+  - Verified full unified E2E Postman collection (`postman/edupulse-rag.postman_collection.json`) passing with zero placeholders; moved `Evaluation Harness — Golden Set Run` to the end of Folder 3 so its ~90+ Gemini calls do not exhaust Free Tier RPM quotas before the E2E requests.
+  - **API Gateway Security & Hardening (`api-gateway`):**
+    - Implemented WebFlux `ApiKeyAuthWebFilter` + `PublicRouteMatcher` + `GatewaySecurityProperties`: enforces constant-time SHA-256 `X-API-Key` verification across all proxied routes and gateway-local endpoints (`/actuator/info`), fails closed with `401 Unauthorized` JSON (`WWW-Authenticate: ApiKey`) when missing/mismatched/unconfigured, and strips `X-API-Key` before forwarding downstream.
+    - Enforced strict public route bypasses (blocking path traversal / encoded slash / dot-segment tricks): `GET /actuator/health` (`liveness`/`readiness`), `GET /{service}/actuator/health`, and `POST /ingest-dynamic/ingest/dynamic/webhook` (authenticated downstream via `X-Hub-Signature-256` HMAC).
+    - Disabled `spring.cloud.gateway.server.webflux.discovery.locator.enabled=false` so only the 4 explicit RAG routes are exposed (unknown service IDs such as `/eureka-server/**` return `404`).
+    - Implemented `SecurityHeadersWebFilter` (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `Permissions-Policy`) and `CorrelationAndAuditWebFilter` (validating/generating CRLF-safe `X-Correlation-Id`, propagating downstream, and logging structured `gateway_audit` lines).
+    - Made gateway upstream timeouts configurable (`APP_GATEWAY_CONNECT_TIMEOUT_MS=5000`, `APP_GATEWAY_RESPONSE_TIMEOUT=10m`) so full golden-set evaluation runs paced with `APP_EVAL_DELAY_MS=6000` complete without timing out.
+  - **Infrastructure & Environment Alignment (`docker-compose.yml`, `.env.example`):**
+    - Added fail-fast `GATEWAY_API_KEY` and gateway config env vars to `docker-compose.yml` and `.env.example`.
+    - Fixed missing `retrieval-pre` container env passthroughs (`APP_RETRIEVAL_TOP_K_PER_QUERY`, `APP_RERANK_TOP_N`, `APP_RRF_K`) in `docker-compose.yml`.
+    - Kept agreed baseline calibration parameters (`512/64` chunking, `2500` token budget, `0.65` / `0.30` thresholds) intact and respected module ownership boundaries (leaving `retrieval-post` threshold tuning to Antonio).
+  - **Postman, Exported JSON Test Reports & Demo Prep:**
+    - Updated `postman/edupulse-rag.postman_collection.json` and `postman/edupulse-local.postman_environment.json` with collection-level `X-API-Key` auth (`{{gatewayApiKey}}`), `noauth` overrides on public health and HMAC webhook requests, and 3 new Gateway Security negative tests (`401` missing key, `401` invalid key, `404` unknown service prefix).
+    - Added `JsonTestReportListener` to `api-gateway`, `ingest-static`, and `ingest-dynamic` (matching `retrieval-post`'s exported JSON test reports).
+    - Documented gateway security in `api-gateway/SPEC.md`, updated root `README.md`, and created `docs/demo-runbook.md` for the Dec 8 final demo.
+  - **Tests:** `mvn -B -o test -pl api-gateway,ingest-static,ingest-dynamic` → `api-gateway` `49/49` (including startup validation rejecting empty/placeholder/`< 16`-char `GATEWAY_API_KEY`), `ingest-static` `21/21`, `ingest-dynamic` `103/103` passing (`0` failed, `0` skipped) with JSON reports exported under `*/target/test-reports/*-tests.json`.
 - **In Progress:**
+  - Live Docker Compose verification of `feat/week3-gateway-hardening` (`GATEWAY_API_KEY` in local `.env` + unified Postman/Newman run) and PR merge into `main`.
 - **Blockers:**
+  - None.
 
 ---
 
