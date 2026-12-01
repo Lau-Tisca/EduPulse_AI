@@ -216,4 +216,17 @@ class AnswerServiceTest {
 
         assertThatThrownBy(() -> service.answer(QUERY)).isInstanceOf(AnswerGenerationException.class);
     }
+
+    @Test
+    void abbreviateKeepsShortModelTextOnOneLogLine() {
+        assertThat(AnswerService.abbreviate("Run `kubectl scale`.\nForged line\r\u0007"))
+                .isEqualTo("Run `kubectl scale`.\\nForged line\\r?");
+    }
+
+    @Test
+    void abbreviateShortensLongModelText() {
+        String abbreviated = AnswerService.abbreviate("x".repeat(500));
+
+        assertThat(abbreviated).hasSize(120).endsWith("...");
+    }
 }

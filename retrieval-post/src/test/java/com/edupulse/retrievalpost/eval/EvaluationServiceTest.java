@@ -130,6 +130,71 @@ class EvaluationServiceTest {
         assertThat(report.passed()).isFalse();
     }
 
+    private static RankedChunk scored(int rank, int page, Double vectorScore, Double rerankScore) {
+        return new RankedChunk(rank, "s" + rank, "kubectl-quick-reference", 1, "kubectl.pdf", page, rank, "t",
+                vectorScore, rerankScore);
+    }
+
+    @Test
+    void reportsBestGateScoresPerQuestionAndTheirInScopeVsOutOfScopeSeparation() {
+        when(answerService.answer(ROLLBACK)).thenReturn(AnswerFixtures.answered(ROLLBACK,
+                "Use kubectl rollout undo [1].", true, scored(1, 7, 0.71, 0.62), scored(2, 8, 0.74, 0.40)));
+        when(answerService.answer(SCALE)).thenReturn(AnswerFixtures.answered(SCALE,
+                "Use kubectl scale [1].", true, scored(1, 3, 0.58, 0.55)));
+        when(answerService.answer(COOKIES)).thenReturn(AnswerFixtures.refused(COOKIES,
+                RefusalReason.BELOW_THRESHOLD, scored(1, 2, 0.46, 0.05)));
+        when(judge.judge(anyString(), anyString(), anyList()))
+                .thenReturn(new FaithfulnessJudge.Verdict(1, 1, List.of()));
+
+        EvaluationReport report = service.run(null);
+
+        QuestionResult rollback = report.questions().getFirst();
+        assertThat(rollback.bestRerankScore()).isEqualTo(0.62);
+        assertThat(rollback.bestVectorScore()).isEqualTo(0.74);
+
+        EvaluationReport.ScoreSeparation rerank = report.scoreSeparation().get("rerank");
+        assertThat(rerank.inScopeMin()).isEqualTo(0.55);
+        assertThat(rerank.outOfScopeMax()).isEqualTo(0.05);
+        assertThat(rerank.margin()).isEqualTo(0.50);
+        assertThat(rerank.inScope()).isEqualTo(2);
+        assertThat(rerank.outOfScope()).isEqualTo(1);
+        // in-002's best cosine 0.58 is the lowest in-scope one
+        EvaluationReport.ScoreSeparation vector = report.scoreSeparation().get("vector");
+        assertThat(vector.inScopeMin()).isEqualTo(0.58);
+        assertThat(vector.outOfScopeMax()).isEqualTo(0.46);
+        assertThat(vector.margin()).isEqualTo(0.12);
+    }
+
+    @Test
+    void rerankFallbackAndFailedQuestionsLeaveTheRerankSeparationWithoutAMargin() {
+        when(answerService.answer(ROLLBACK)).thenThrow(new CandidateRetrievalException("pgvector down",
+                new RuntimeException()));
+        when(answerService.answer(SCALE)).thenReturn(AnswerFixtures.answered(SCALE,
+                "Use kubectl scale [1].", false, scored(1, 3, 0.70, null)));
+        when(answerService.answer(COOKIES)).thenReturn(AnswerFixtures.refused(COOKIES,
+                RefusalReason.BELOW_THRESHOLD, scored(1, 2, 0.45, 0.04)));
+        when(judge.judge(anyString(), anyString(), anyList()))
+                .thenReturn(new FaithfulnessJudge.Verdict(1, 1, List.of()));
+
+        EvaluationReport report = service.run(null);
+
+        QuestionResult failed = report.questions().getFirst();
+        assertThat(failed.bestRerankScore()).isNull();
+        assertThat(failed.bestVectorScore()).isNull();
+        QuestionResult scale = report.questions().get(1);
+        assertThat(scale.reranked()).isFalse();
+        assertThat(scale.bestRerankScore()).isNull();
+
+        EvaluationReport.ScoreSeparation rerank = report.scoreSeparation().get("rerank");
+        assertThat(rerank.inScopeMin()).isNull();
+        assertThat(rerank.outOfScopeMax()).isEqualTo(0.04);
+        assertThat(rerank.margin()).isNull();
+        assertThat(rerank.inScope()).isZero();
+        EvaluationReport.ScoreSeparation vector = report.scoreSeparation().get("vector");
+        assertThat(vector.margin()).isEqualTo(0.25);
+        assertThat(vector.inScope()).isEqualTo(1);
+    }
+
     @Test
     void failingQuestionIsRecordedAndTheRunContinuesButFails() {
         when(answerService.answer(ROLLBACK)).thenThrow(new CandidateRetrievalException("pgvector down",

@@ -20,6 +20,9 @@ public class AnswerPromptBuilder {
             Rules:
             1. Every sentence that states a fact must end with at least one citation marker such as [1] or [1][3],
                where the number is the source number. Never cite a number that is not listed.
+               This also applies to a one-sentence answer and to a sentence that gives a command, for example:
+               Run `kubectl get pods` to list the pods [2].
+               An answer without markers is rejected.
             2. Do not use outside knowledge. If the sources do not contain the answer, reply with exactly:
                %s
                and nothing else.

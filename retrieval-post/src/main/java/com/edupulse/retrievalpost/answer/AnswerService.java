@@ -84,7 +84,8 @@ public class AnswerService {
             return refuse(query, RefusalReason.MODEL_DECLINED, relevance, retrieved, true, startedAt);
         }
         if (extraction.citedIds().isEmpty()) {
-            log.warn("Model answer had no valid citation; returning refusal instead (answerChars={})", raw.length());
+            log.warn("Model answer had no valid citation; returning refusal instead (answerChars={}, start: \"{}\")",
+                    raw.length(), abbreviate(raw));
             return refuse(query, RefusalReason.UNCITED, relevance, retrieved, true, startedAt);
         }
         List<String> uncited = citationCoverage.uncitedSentences(extraction.text());
@@ -122,8 +123,10 @@ public class AnswerService {
         return normalized.startsWith("i don't know") || normalized.startsWith("i do not know");
     }
 
-    private static String abbreviate(String text) {
-        return text.length() <= 120 ? text : text.substring(0, 117) + "...";
+    /** Shortens model text for a single log line; line breaks and other control characters are escaped. */
+    static String abbreviate(String text) {
+        String shortened = text.length() <= 120 ? text : text.substring(0, 117) + "...";
+        return shortened.replace("\r", "\\r").replace("\n", "\\n").replaceAll("\\p{Cntrl}", "?");
     }
 
     private static long elapsedMs(long startedAt) {

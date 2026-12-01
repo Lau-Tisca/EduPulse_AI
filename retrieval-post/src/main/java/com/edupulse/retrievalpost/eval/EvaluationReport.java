@@ -26,7 +26,9 @@ import java.util.function.Predicate;
  * @param inScopeAnswerRate         in-scope questions answered instead of refused
  * @param outOfScopeRefusalAccuracy out-of-scope questions answered with exactly {@code "I don’t know."}
  * @param topicCoverage             mean share of expected topics mentioned by answered in-scope questions
- * @param gates                     agreed targets ({@code Recall@5 >= 0.80}, {@code MRR >= 0.70},
+ * @param scoreSeparation           per gate score ({@code rerank}, {@code vector}): lowest in-scope vs highest
+ *                                  out-of-scope best score, used to calibrate the {@code "I don’t know."} thresholds
+ * @param gates                    agreed targets ({@code Recall@5 >= 0.80}, {@code MRR >= 0.70},
  *                                  {@code Faithfulness >= 0.90}) with the measured value
  * @param passed                    every gate passed and no question failed
  */
@@ -50,6 +52,7 @@ public record EvaluationReport(
         Double inScopeAnswerRate,
         Double outOfScopeRefusalAccuracy,
         Double topicCoverage,
+        Map<String, ScoreSeparation> scoreSeparation,
         Map<String, Gate> gates,
         boolean passed,
         List<QuestionResult> questions
@@ -63,6 +66,31 @@ public record EvaluationReport(
     public record Gate(double target, Double actual, boolean passed) {
         static Gate of(double target, Double actual) {
             return new Gate(target, actual, actual != null && actual >= target);
+        }
+    }
+
+    /**
+     * How well one gate score separates in-scope from out-of-scope questions in this run.
+     *
+     * @param inScopeMin    lowest best score among in-scope questions that carry this score
+     * @param outOfScopeMax highest best score among out-of-scope questions that carry this score
+     * @param margin        {@code inScopeMin - outOfScopeMax}; positive means any threshold in
+     *                      {@code (outOfScopeMax, inScopeMin]} answers every in-scope and refuses every out-of-scope
+     *                      question. {@code null} when either side has no score.
+     * @param inScope       in-scope questions that carry this score
+     * @param outOfScope    out-of-scope questions that carry this score
+     */
+    public record ScoreSeparation(Double inScopeMin, Double outOfScopeMax, Double margin, int inScope,
+                                  int outOfScope) {
+
+        static ScoreSeparation of(List<QuestionResult> inScope, List<QuestionResult> outOfScope,
+                                  Function<QuestionResult, Double> score) {
+            List<Double> in = inScope.stream().map(score).filter(Objects::nonNull).toList();
+            List<Double> out = outOfScope.stream().map(score).filter(Objects::nonNull).toList();
+            Double inMin = in.stream().min(Double::compare).orElse(null);
+            Double outMax = out.stream().max(Double::compare).orElse(null);
+            Double margin = inMin == null || outMax == null ? null : round(inMin - outMax);
+            return new ScoreSeparation(inMin, outMax, margin, in.size(), out.size());
         }
     }
 
@@ -80,6 +108,10 @@ public record EvaluationReport(
         gates.put("recallAt5", Gate.of(RECALL_AT_5_TARGET, recallAt5));
         gates.put("mrr", Gate.of(MRR_TARGET, mrr));
         gates.put("faithfulness", Gate.of(FAITHFULNESS_TARGET, faithfulness));
+
+        Map<String, ScoreSeparation> scoreSeparation = new LinkedHashMap<>();
+        scoreSeparation.put("rerank", ScoreSeparation.of(inScope, outOfScope, QuestionResult::bestRerankScore));
+        scoreSeparation.put("vector", ScoreSeparation.of(inScope, outOfScope, QuestionResult::bestVectorScore));
 
         int errors = results.size() - ok.size();
         boolean passed = errors == 0 && gates.values().stream().allMatch(Gate::passed);
@@ -104,6 +136,7 @@ public record EvaluationReport(
                 share(inScope, r -> Boolean.TRUE.equals(r.correctOutcome())),
                 share(outOfScope, r -> Boolean.TRUE.equals(r.correctOutcome())),
                 mean(inScope, QuestionResult::topicCoverage),
+                scoreSeparation,
                 gates,
                 passed,
                 List.copyOf(results));

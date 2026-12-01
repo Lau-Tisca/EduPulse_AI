@@ -17,6 +17,10 @@ import java.util.List;
  * @param unsupportedClaims claims the judge could not find in the passages
  * @param topicCoverage     share of {@code expectedTopics} mentioned in the answer (answered in-scope only)
  * @param reranked          {@code false} when Cohere fell back to vector order for this question
+ * @param bestRerankScore   best Cohere relevance score among the top-K chunks ({@code null} when Cohere fell back);
+ *                          the relevance gate compares it with {@code APP_RERANK_SCORE_THRESHOLD}
+ * @param bestVectorScore   best cosine similarity among the top-K chunks; the relevance gate compares it with
+ *                          {@code APP_SIMILARITY_THRESHOLD} when Cohere fell back
  * @param candidateSource   {@code RETRIEVAL_PRE} (multi-query + RRF) or {@code VECTOR_SEARCH} (fallback)
  * @param judgeError        why the faithfulness judge failed; the answer is then left out of {@code faithfulness}
  * @param error             why the question could not be answered at all (retrieval or generation failure)
@@ -37,6 +41,8 @@ public record QuestionResult(
         List<String> unsupportedClaims,
         Double topicCoverage,
         Boolean reranked,
+        Double bestRerankScore,
+        Double bestVectorScore,
         CandidateSource candidateSource,
         long latencyMs,
         String judgeError,
@@ -45,7 +51,7 @@ public record QuestionResult(
 
     static QuestionResult failed(GoldenSet.Question question, String error, long latencyMs) {
         return new QuestionResult(question.id(), question.inScope(), question.category(), null, null, null, null,
-                null, null, null, null, null, List.of(), null, null, null, latencyMs, null, error);
+                null, null, null, null, null, List.of(), null, null, null, null, null, latencyMs, null, error);
     }
 
     boolean failed() {
