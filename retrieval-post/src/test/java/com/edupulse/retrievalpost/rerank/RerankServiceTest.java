@@ -122,7 +122,29 @@ class RerankServiceTest {
         assertThat(result.results()).isEmpty();
         assertThat(result.reranked()).isFalse();
         assertThat(result.fallbackReason()).isNull();
+        assertThat(result.fallbackVectorScore()).isNull();
         verify(cohereClient, never()).rerank(anyString(), any(), anyInt());
+    }
+
+    @Test
+    void fallbackVectorScoreIsTheBestCosineAmongTheFirstTopKCandidatesInRetrievalOrder() {
+        // RRF order (retrieval-pre) is not cosine order: index 1 has the best cosine of the first five,
+        // index 5 (outside the first five) has the best cosine overall but a fallback would never keep it
+        double[] scores = {0.60, 0.72, 0.55, 0.58, 0.50, 0.90, 0.40};
+        List<Document> candidates = IntStream.range(0, scores.length)
+                .mapToObj(i -> Document.builder().id("rrf-" + i).text("chunk " + i)
+                        .metadata(Map.of("doc_id", "k8s-doc", "chunk_index", i)).score(scores[i]).build())
+                .toList();
+        when(cohereClient.rerank(anyString(), anyList(), eq(5))).thenReturn(List.of(
+                new RerankHit(5, 0.91), new RerankHit(2, 0.70), new RerankHit(0, 0.66),
+                new RerankHit(3, 0.50), new RerankHit(4, 0.41)));
+
+        RerankResult result = rerankService.rerank("query", candidates);
+
+        assertThat(result.reranked()).isTrue();
+        // the reranked top-5 does not even contain index 1; its best cosine (0.90) is not what the gate would see
+        assertThat(result.results()).extracting(RankedChunk::chunkIndex).doesNotContain(1);
+        assertThat(result.fallbackVectorScore()).isEqualTo(0.72);
     }
 
     @Test
@@ -149,6 +171,7 @@ class RerankServiceTest {
         assertThat(result.results()).extracting(RankedChunk::rerankScore).containsOnlyNulls();
         assertThat(result.results()).extracting(RankedChunk::vectorScore)
                 .containsExactly(scoreFor(0), scoreFor(1), scoreFor(2), scoreFor(3), scoreFor(4));
+        assertThat(result.fallbackVectorScore()).isEqualTo(scoreFor(0));
     }
 
     /** Candidates in vector order: chunk i has descending similarity. */

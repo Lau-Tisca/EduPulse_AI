@@ -187,20 +187,20 @@ public class EvaluationService {
                 : null;
 
         Double bestRerankScore = EvaluationReport.round(best(ranked, RankedChunk::rerankScore));
-        Double bestVectorScore = EvaluationReport.round(best(ranked, RankedChunk::vectorScore));
+        Double fallbackVectorScore = EvaluationReport.round(result.pipeline().rerank().fallbackVectorScore());
 
         long latencyMs = elapsedMs(started);
         log.info("Evaluation question done: id={}, inScope={}, refused={}, reason={}, recallAt5={}, "
                         + "firstRelevantRank={}, faithfulness={}, reranked={}, bestRerankScore={}, "
-                        + "bestVectorScore={}, source={}, latencyMs={}",
+                        + "fallbackVectorScore={}, source={}, latencyMs={}",
                 question.id(), question.inScope(), result.refused(), result.refusalReason(), recall,
                 firstRelevantRank, faithfulness, result.pipeline().rerank().reranked(), bestRerankScore,
-                bestVectorScore,
+                fallbackVectorScore,
                 result.pipeline().retrieval() == null ? null : result.pipeline().retrieval().source(), latencyMs);
         return new QuestionResult(question.id(), question.inScope(), question.category(), result.answer(),
                 result.refused(), result.refusalReason(), correctOutcome, recall, reciprocalRank, firstRelevantRank,
                 faithfulness, claims, unsupported, topicCoverage, result.pipeline().rerank().reranked(),
-                bestRerankScore, bestVectorScore,
+                bestRerankScore, fallbackVectorScore,
                 result.pipeline().retrieval() == null ? null : result.pipeline().retrieval().source(), latencyMs,
                 judgeError, null);
     }

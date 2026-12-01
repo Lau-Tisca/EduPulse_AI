@@ -26,8 +26,11 @@ import java.util.function.Predicate;
  * @param inScopeAnswerRate         in-scope questions answered instead of refused
  * @param outOfScopeRefusalAccuracy out-of-scope questions answered with exactly {@code "I don’t know."}
  * @param topicCoverage             mean share of expected topics mentioned by answered in-scope questions
- * @param scoreSeparation           per gate score ({@code rerank}, {@code vector}): lowest in-scope vs highest
- *                                  out-of-scope best score, used to calibrate the {@code "I don’t know."} thresholds
+ * @param scoreSeparation           per gate score: lowest in-scope vs highest out-of-scope score, used to calibrate
+ *                                  the {@code "I don’t know."} thresholds. {@code rerank} uses
+ *                                  {@code bestRerankScore} (questions Cohere reranked); {@code vector} uses
+ *                                  {@code fallbackVectorScore}, the exact score the fallback gate compares, also on
+ *                                  questions Cohere reranked, so runs without fallbacks still calibrate it
  * @param gates                    agreed targets ({@code Recall@5 >= 0.80}, {@code MRR >= 0.70},
  *                                  {@code Faithfulness >= 0.90}) with the measured value
  * @param passed                    every gate passed and no question failed
@@ -111,7 +114,7 @@ public record EvaluationReport(
 
         Map<String, ScoreSeparation> scoreSeparation = new LinkedHashMap<>();
         scoreSeparation.put("rerank", ScoreSeparation.of(inScope, outOfScope, QuestionResult::bestRerankScore));
-        scoreSeparation.put("vector", ScoreSeparation.of(inScope, outOfScope, QuestionResult::bestVectorScore));
+        scoreSeparation.put("vector", ScoreSeparation.of(inScope, outOfScope, QuestionResult::fallbackVectorScore));
 
         int errors = results.size() - ok.size();
         boolean passed = errors == 0 && gates.values().stream().allMatch(Gate::passed);

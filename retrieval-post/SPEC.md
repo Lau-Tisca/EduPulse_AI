@@ -267,7 +267,7 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run -H "X-API-Key: $GATEW
       "answer": "Use `kubectl rollout undo deployment/<name>` [1]. …", "refused": false, "refusalReason": null,
       "correctOutcome": true, "recallAt5": 1.0, "reciprocalRank": 1.0, "firstRelevantRank": 1,
       "faithfulness": 1.0, "claims": 3, "unsupportedClaims": [], "topicCoverage": 0.67,
-      "reranked": true, "bestRerankScore": 0.91, "bestVectorScore": 0.76, "candidateSource": "RETRIEVAL_PRE",
+      "reranked": true, "bestRerankScore": 0.91, "fallbackVectorScore": 0.76, "candidateSource": "RETRIEVAL_PRE",
       "latencyMs": 2100, "judgeError": null, "error": null }
   ]
 }
@@ -291,15 +291,16 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run -H "X-API-Key: $GATEW
 #### Week 3 prompt tuning — one-sentence command answers
 `kubectl-002` ("scale a ReplicaSet named foo") and sometimes `kubectl-001` were refused as `UNCITED`: the model answered correctly in one sentence (``You can scale … using `kubectl scale --replicas=3 rs/foo`.``) but left out the `[n]` marker, so the citation check refused the answer. Rule 1 of the system prompt now says that one-sentence and command answers need a marker too, with an example (``Run `kubectl get pods` to list the pods [2].``). Measured live on the two questions: before, 4 of 6 answers were refused; after, 10 of 10 were answered with a citation. The citation check itself is unchanged (no uncited answer is ever returned). The `UNCITED` warning now logs the start of the raw answer (line breaks escaped) to make such cases visible.
 
-#### Week 3 threshold calibration (`scoreSeparation` of the run above)
+#### Week 3 threshold calibration (`scoreSeparation`, re-run on 2026-12-01 with the exact fallback score)
 
 | Gate score | Lowest in-scope | Highest out-of-scope | Margin | Threshold | Result on the 38 questions |
 |---|---|---|---|---|---|
 | Cohere `rerank` (`APP_RERANK_SCORE_THRESHOLD`) | `0.501` (`kubectl-005`) | `0.148` (`oos-010`) | `0.35` | `0.30` | 28/28 answered, 10/10 refused; `0.30` sits near the middle of the gap |
-| Cosine `vector` (`APP_SIMILARITY_THRESHOLD`, only when Cohere falls back) | `0.651` (`storage-007`) | `0.545` (`oos-010`) | `0.11` | `0.65` | 28/28 answered, 10/10 refused, but `storage-007` passes by only `0.001` |
+| Cosine `vector` (`APP_SIMILARITY_THRESHOLD`, only when Cohere falls back) | `0.662` (`security-006`) | `0.549` (`oos-010`) | `0.11` | `0.65` (kept) | 28/28 answered, 10/10 refused; `security-006` passes by only `0.012` |
 
-- Any vector threshold from `0.55` to `0.65` separates the two groups on this run; `0.65` is at the edge (the 2026-11-28 run refused 2/28 in-scope questions at `0.65`), `0.60` would leave about `0.05` on both sides.
-- `bestVectorScore` is the best cosine among the top-K reranked chunks, a lower bound of what the gate sees after a Cohere fallback (vector order puts the best cosine first), so the in-scope side is, if anything, slightly better than shown.
+- Any vector threshold from `0.55` to `0.66` separates the two groups on this run. `0.65` stays (agreed value, the cautious side); `0.60` would leave about `0.05` on both sides if fallback refusals of in-scope questions show up later.
+- `fallbackVectorScore` is computed in `RerankService` from the first top-K candidates in retrieval order, exactly the chunks a Cohere fallback keeps (with retrieval-pre that is RRF order, not cosine order), so the vector row is the score the fallback gate would really compare, measured on every question even though no Cohere fallback happened. (The first calibration of the day used the best cosine among the Cohere-reranked chunks, an approximation: in-scope min `0.651`, out-of-scope max `0.545`.)
+- Re-run metrics: identical gates (`Recall@5 1.00`, `MRR 0.96`, `Faithfulness 1.00`, 28/28, 10/10, `passed = true`, 346 s). The first 3 questions ran right after a `retrieval-post` restart, before it saw retrieval-pre in Eureka, and used direct vector search (`vectorSearchCandidates = 3`, the documented fallback); their scores are not the minima.
 - The rerank gate decides almost every request (0 fallbacks with `APP_EVAL_DELAY_MS=6000`), so the vector threshold only matters when Cohere is down or rate-limited.
 
 **Live run on the full system (2026-11-30, Week 3 E2E: candidates from retrieval-pre, 385 chunks / 4 PDFs, Cohere trial key, `APP_EVAL_DELAY_MS=0`):**
@@ -344,7 +345,7 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run -H "X-API-Key: $GATEW
 | `inScopeAnswerRate` | in-scope questions | answered instead of refused |
 | `outOfScopeRefusalAccuracy` | out-of-scope questions | answered with exactly `"I don’t know."` |
 | `topicCoverage` | answered in-scope questions | share of `expectedTopics` mentioned in the answer (case-insensitive) |
-| `questions[].bestRerankScore` / `bestVectorScore` | every question that ran | best Cohere relevance score (`null` when Cohere fell back) and best cosine similarity among the top-K chunks: the scores the `"I don’t know."` gate compares with `APP_RERANK_SCORE_THRESHOLD` / `APP_SIMILARITY_THRESHOLD` |
+| `questions[].bestRerankScore` / `fallbackVectorScore` | every question that ran | best Cohere relevance score among the top-K chunks (`null` when Cohere fell back), compared with `APP_RERANK_SCORE_THRESHOLD`; and best cosine among the first top-K candidates in retrieval (RRF) order, i.e. exactly what the gate compares with `APP_SIMILARITY_THRESHOLD` when Cohere falls back. `fallbackVectorScore` is also computed when Cohere succeeded, so runs without fallbacks still calibrate the fallback threshold |
 | `scoreSeparation.rerank` / `.vector` | questions carrying that score | `inScopeMin` (lowest in-scope best score), `outOfScopeMax` (highest out-of-scope best score) and `margin = inScopeMin - outOfScopeMax`; a positive margin means any threshold in `(outOfScopeMax, inScopeMin]` answers every in-scope and refuses every out-of-scope question. Used to calibrate both thresholds |
 
 - A chunk is relevant when its `doc_id` and `page` metadata match a labelled pair, the same 1-based page numbering as `vector_store`.

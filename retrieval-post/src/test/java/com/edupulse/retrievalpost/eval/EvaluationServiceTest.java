@@ -136,6 +136,23 @@ class EvaluationServiceTest {
     }
 
     @Test
+    void vectorCalibrationUsesTheFallbackGateScoreNotTheCosineOfTheRerankedChunks() {
+        // reranked top-K holds a 0.88 cosine, but a fallback would keep the first top-K in RRF order (best 0.62)
+        when(answerService.answer(ROLLBACK)).thenReturn(AnswerFixtures.answeredWithFallbackScore(ROLLBACK,
+                "Use kubectl rollout undo [1].", 0.62, scored(1, 7, 0.88, 0.75)));
+        when(judge.judge(anyString(), anyString(), anyList()))
+                .thenReturn(new FaithfulnessJudge.Verdict(1, 1, List.of()));
+
+        EvaluationReport report = service.run(List.of("in-001"));
+
+        QuestionResult rollback = report.questions().getFirst();
+        assertThat(rollback.reranked()).isTrue();
+        assertThat(rollback.bestRerankScore()).isEqualTo(0.75);
+        assertThat(rollback.fallbackVectorScore()).isEqualTo(0.62);
+        assertThat(report.scoreSeparation().get("vector").inScopeMin()).isEqualTo(0.62);
+    }
+
+    @Test
     void reportsBestGateScoresPerQuestionAndTheirInScopeVsOutOfScopeSeparation() {
         when(answerService.answer(ROLLBACK)).thenReturn(AnswerFixtures.answered(ROLLBACK,
                 "Use kubectl rollout undo [1].", true, scored(1, 7, 0.71, 0.62), scored(2, 8, 0.74, 0.40)));
@@ -150,7 +167,7 @@ class EvaluationServiceTest {
 
         QuestionResult rollback = report.questions().getFirst();
         assertThat(rollback.bestRerankScore()).isEqualTo(0.62);
-        assertThat(rollback.bestVectorScore()).isEqualTo(0.74);
+        assertThat(rollback.fallbackVectorScore()).isEqualTo(0.74);
 
         EvaluationReport.ScoreSeparation rerank = report.scoreSeparation().get("rerank");
         assertThat(rerank.inScopeMin()).isEqualTo(0.55);
@@ -180,7 +197,7 @@ class EvaluationServiceTest {
 
         QuestionResult failed = report.questions().getFirst();
         assertThat(failed.bestRerankScore()).isNull();
-        assertThat(failed.bestVectorScore()).isNull();
+        assertThat(failed.fallbackVectorScore()).isNull();
         QuestionResult scale = report.questions().get(1);
         assertThat(scale.reranked()).isFalse();
         assertThat(scale.bestRerankScore()).isNull();

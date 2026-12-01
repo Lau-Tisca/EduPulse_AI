@@ -224,6 +224,14 @@ class AnswerServiceTest {
     }
 
     @Test
+    void abbreviateEscapesUnicodeLineSeparatorsAndC1Controls() {
+        // U+2028 / U+2029 / U+0085 are line terminators for many log viewers but not ASCII \p{Cntrl}
+        assertThat(AnswerService.abbreviate("a b c\u0085d"))
+                .isEqualTo("a?b?c?d")
+                .doesNotContain(" ", " ", "\u0085");
+    }
+
+    @Test
     void abbreviateShortensLongModelText() {
         String abbreviated = AnswerService.abbreviate("x".repeat(500));
 
