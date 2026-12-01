@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -49,35 +48,43 @@ class GatewaySecurityIntegrationTest {
 
     private final HttpClient httpClient = HttpClient.newHttpClient();
 
-    @BeforeAll
-    static void startStubUpstream() throws IOException {
-        stubUpstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        stubUpstream.createContext("/", exchange -> {
-            upstreamCalls.incrementAndGet();
-            lastUpstreamPath.set(exchange.getRequestURI().getPath());
-            lastUpstreamApiKey.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
-            lastUpstreamCorrelationId.set(exchange.getRequestHeaders().getFirst("X-Correlation-Id"));
-            lastUpstreamHmac.set(exchange.getRequestHeaders().getFirst("X-Hub-Signature-256"));
+    private static synchronized void ensureStubUpstreamStarted() {
+        if (stubUpstream != null) {
+            return;
+        }
+        try {
+            stubUpstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            stubUpstream.createContext("/", exchange -> {
+                upstreamCalls.incrementAndGet();
+                lastUpstreamPath.set(exchange.getRequestURI().getPath());
+                lastUpstreamApiKey.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
+                lastUpstreamCorrelationId.set(exchange.getRequestHeaders().getFirst("X-Correlation-Id"));
+                lastUpstreamHmac.set(exchange.getRequestHeaders().getFirst("X-Hub-Signature-256"));
 
-            int status = "/ingest/dynamic/webhook".equals(exchange.getRequestURI().getPath()) ? 202 : 200;
-            byte[] responseBody = "{\"status\":\"UP\",\"ok\":true}".getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, responseBody.length);
-            exchange.getResponseBody().write(responseBody);
-            exchange.close();
-        });
-        stubUpstream.start();
+                int status = "/ingest/dynamic/webhook".equals(exchange.getRequestURI().getPath()) ? 202 : 200;
+                byte[] responseBody = "{\"status\":\"UP\",\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, responseBody.length);
+                exchange.getResponseBody().write(responseBody);
+                exchange.close();
+            });
+            stubUpstream.start();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to start stub upstream HTTP server", ex);
+        }
     }
 
     @AfterAll
-    static void stopStubUpstream() {
+    static synchronized void stopStubUpstream() {
         if (stubUpstream != null) {
             stubUpstream.stop(0);
+            stubUpstream = null;
         }
     }
 
     @DynamicPropertySource
     static void overrideRouteUris(DynamicPropertyRegistry registry) {
+        ensureStubUpstreamStarted();
         String upstreamUri = "http://127.0.0.1:" + stubUpstream.getAddress().getPort();
         registry.add("APP_GATEWAY_INGEST_DYNAMIC_URI", () -> upstreamUri);
         registry.add("APP_GATEWAY_RETRIEVAL_POST_URI", () -> upstreamUri);
