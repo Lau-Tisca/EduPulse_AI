@@ -41,7 +41,7 @@ An enterprise-grade, multi-microservice Retrieval-Augmented Generation (RAG) sys
 
 ## Quickstart
 
-1. **Create `.env` from the template** and set mandatory secrets (`POSTGRES_PASSWORD`, `LLM_API_KEY`, `VENDOR_WEBHOOK_SECRET`):
+1. **Create `.env` from the template** and set mandatory secrets (`POSTGRES_PASSWORD`, `LLM_API_KEY`, `VENDOR_WEBHOOK_SECRET`, `GATEWAY_API_KEY`):
    ```bash
    cp .env.example .env
    ```
@@ -50,8 +50,10 @@ An enterprise-grade, multi-microservice Retrieval-Augmented Generation (RAG) sys
    docker compose up --build -d
    ```
 3. **Verify health via API Gateway / Eureka:**
-   - Gateway Health: `http://localhost:8080/actuator/health`
+   - Gateway Health (public): `http://localhost:8080/actuator/health`
+   - Protected API calls require `X-API-Key: <GATEWAY_API_KEY>` (except public `/actuator/health` endpoints and `POST /ingest-dynamic/ingest/dynamic/webhook`, which authenticates via `X-Hub-Signature-256` HMAC).
    - Eureka Dashboard (localhost only): `http://127.0.0.1:8761`
+   - Final Demo Runbook: [docs/demo-runbook.md](docs/demo-runbook.md)
 
 ### Local Development & Verification (Maven)
 ```bash
@@ -66,7 +68,7 @@ mvn test
 | Module | Port (internal) | Owner | Branch | Responsibility & Spec |
 |---|---|---|---|---|
 | `eureka-server` | `8761` (`127.0.0.1`) | Laurențiu | `main` | Service discovery registry |
-| `api-gateway` | `8080` (public) | Laurențiu | `main` | WebFlux gateway routing via Eureka |
+| `api-gateway` | `8080` (public) | Laurențiu | `feat/week3-gateway-hardening` | WebFlux gateway routing via Eureka, `X-API-Key` auth, security headers & correlation IDs — [api-gateway/SPEC.md](api-gateway/SPEC.md) |
 | `ingest-static` | `8081` | Laurențiu | `feat/ingest-static-and-dynamic` | Story 1 (Task 1): Local PDF ingestion, structure-aware chunking & idempotency — [ingest-static/SPEC.md](ingest-static/SPEC.md) |
 | `ingest-dynamic` | `8082` | Laurențiu | `feat/ingest-static-and-dynamic` | Story 2 (Tasks 1–3): Web/GitHub/remote PDF ingestion, SSRF protection, versioning, 30s watcher & HMAC webhooks — [ingest-dynamic/SPEC.md](ingest-dynamic/SPEC.md) |
 | `retrieval-pre` | `8083` | Alex | `feat/retrieval-pre` | Story 3 (Tasks 1–4): Whitelisted metadata filters, ReDoS-safe normalization, acronyms, multi-query RRF — [retrieval-pre/SPEC.md](retrieval-pre/SPEC.md) |
