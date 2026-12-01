@@ -9,32 +9,32 @@ spring:
       server:
         webflux:
           httpclient:
-            response-timeout: 5m
+            connect-timeout: ${APP_GATEWAY_CONNECT_TIMEOUT_MS:5000}
+            response-timeout: ${APP_GATEWAY_RESPONSE_TIMEOUT:10m}
           discovery:
             locator:
-              enabled: true
-              lower-case-service-id: true
+              enabled: false
           routes:
             - id: ingest-static
-              uri: lb://ingest-static
+              uri: ${APP_GATEWAY_INGEST_STATIC_URI:lb://ingest-static}
               predicates:
                 - Path=/ingest-static/**
               filters:
                 - StripPrefix=1
             - id: ingest-dynamic
-              uri: lb://ingest-dynamic
+              uri: ${APP_GATEWAY_INGEST_DYNAMIC_URI:lb://ingest-dynamic}
               predicates:
                 - Path=/ingest-dynamic/**
               filters:
                 - StripPrefix=1
             - id: retrieval-pre
-              uri: lb://retrieval-pre
+              uri: ${APP_GATEWAY_RETRIEVAL_PRE_URI:lb://retrieval-pre}
               predicates:
                 - Path=/retrieval-pre/**
               filters:
                 - StripPrefix=1
             - id: retrieval-post
-              uri: lb://retrieval-post
+              uri: ${APP_GATEWAY_RETRIEVAL_POST_URI:lb://retrieval-post}
               predicates:
                 - Path=/retrieval-post/**
               filters:
@@ -57,3 +57,10 @@ management:
       show-details: when_authorized
       probes:
         enabled: true
+
+app:
+  gateway:
+    auth:
+      enabled: ${APP_GATEWAY_AUTH_ENABLED:true}
+      api-key: ${GATEWAY_API_KEY:}
+      header-name: ${APP_GATEWAY_API_KEY_HEADER:X-API-Key}
