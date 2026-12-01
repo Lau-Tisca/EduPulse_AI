@@ -1,5 +1,6 @@
 package com.edupulse.retrievalpost.eval;
 
+import com.edupulse.retrievalpost.retrieval.CandidateSource;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.LinkedHashMap;
@@ -16,6 +17,8 @@ import java.util.function.Predicate;
  * @param totalQuestions            questions evaluated in this run (all, or the requested {@code questionIds})
  * @param errors                    questions that failed (retrieval or generation error); they make the run fail
  * @param rerankFallbacks           questions where Cohere fell back to vector order (e.g. trial-key rate limit)
+ * @param vectorSearchCandidates    questions whose candidates came from direct vector search instead of
+ *                                  retrieval-pre (0 expected while retrieval-pre is enabled and up)
  * @param recallAt5                 mean page-level Recall@5 over in-scope questions
  * @param hitRateAt5                share of in-scope questions with at least one relevant chunk in the top 5
  * @param mrr                       mean reciprocal rank over in-scope questions
@@ -37,6 +40,7 @@ public record EvaluationReport(
         int outOfScopeQuestions,
         int errors,
         int rerankFallbacks,
+        int vectorSearchCandidates,
         Double recallAt5,
         Double hitRateAt5,
         Double mrr,
@@ -90,6 +94,7 @@ public record EvaluationReport(
                 (int) results.stream().filter(r -> !r.inScope()).count(),
                 errors,
                 (int) ok.stream().filter(r -> Boolean.FALSE.equals(r.reranked())).count(),
+                (int) ok.stream().filter(r -> r.candidateSource() == CandidateSource.VECTOR_SEARCH).count(),
                 recallAt5,
                 share(inScope, r -> r.firstRelevantRank() != null),
                 mrr,

@@ -6,6 +6,7 @@ import com.edupulse.retrievalpost.pipeline.RetrievalPipeline;
 import com.edupulse.retrievalpost.stitch.StitchedPassage;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -51,8 +52,13 @@ public class AnswerService {
     }
 
     public AnswerResult answer(String query) {
+        return answer(query, Map.of());
+    }
+
+    /** @param filters optional metadata filters, applied by retrieval-pre when it supplies the candidates */
+    public AnswerResult answer(String query, Map<String, String> filters) {
         long startedAt = System.nanoTime();
-        PipelineResult retrieved = pipeline.context(query);
+        PipelineResult retrieved = pipeline.context(query, filters);
         List<StitchedPassage> passages = retrieved.context().passages();
         Relevance relevance = relevanceGate.evaluate(retrieved.rerank());
 

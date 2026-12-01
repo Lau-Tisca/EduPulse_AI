@@ -15,6 +15,7 @@ import com.edupulse.retrievalpost.eval.GoldenSetException;
 import com.edupulse.retrievalpost.eval.QuestionResult;
 import com.edupulse.retrievalpost.exception.GlobalExceptionHandler;
 import com.edupulse.retrievalpost.exception.InvalidQueryException;
+import com.edupulse.retrievalpost.retrieval.CandidateSource;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,9 +45,10 @@ class EvaluationControllerTest {
         gates.put("mrr", new EvaluationReport.Gate(0.70, 0.91, true));
         gates.put("faithfulness", new EvaluationReport.Gate(0.90, 0.95, true));
         QuestionResult question = new QuestionResult("kubectl-001", true, null, "Use kubectl rollout undo [1].",
-                false, null, true, 1.0, 1.0, 1, 1.0, 2, List.of(), 0.67, true, 1200, null, null);
+                false, null, true, 1.0, 1.0, 1, 1.0, 2, List.of(), 0.67, true, CandidateSource.RETRIEVAL_PRE, 1200,
+                null, null);
         return new EvaluationReport("classpath:eval/golden-set.json", 1, "2026-11-30T12:00:00Z", 95000,
-                38, 28, 10, 0, 0, 0.96, 1.0, 0.91, 0.95, 28, 0, 1.0, 1.0, 0.8, gates, true, List.of(question));
+                38, 28, 10, 0, 0, 0, 0.96, 1.0, 0.91, 0.95, 28, 0, 1.0, 1.0, 0.8, gates, true, List.of(question));
     }
 
     @Test
@@ -63,7 +65,9 @@ class EvaluationControllerTest {
                 .andExpect(jsonPath("$.gates.faithfulness.passed").value(true))
                 .andExpect(jsonPath("$.passed").value(true))
                 .andExpect(jsonPath("$.questions[0].id").value("kubectl-001"))
-                .andExpect(jsonPath("$.questions[0].firstRelevantRank").value(1));
+                .andExpect(jsonPath("$.questions[0].firstRelevantRank").value(1))
+                .andExpect(jsonPath("$.questions[0].candidateSource").value("RETRIEVAL_PRE"))
+                .andExpect(jsonPath("$.vectorSearchCandidates").value(0));
     }
 
     @Test

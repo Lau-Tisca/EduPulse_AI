@@ -4,6 +4,7 @@ import com.edupulse.retrievalpost.pipeline.PipelineResult;
 import com.edupulse.retrievalpost.rerank.RankedChunk;
 import com.edupulse.retrievalpost.rerank.RerankFallbackReason;
 import com.edupulse.retrievalpost.rerank.RerankResult;
+import com.edupulse.retrievalpost.retrieval.RetrievalInfo;
 import java.util.List;
 
 /**
@@ -18,7 +19,8 @@ public record RerankResponse(
         String model,
         int candidates,
         long latencyMs,
-        List<RankedChunk> results
+        List<RankedChunk> results,
+        RetrievalInfo retrieval
 ) {
 
     public static RerankResponse of(PipelineResult pipeline) {
@@ -30,6 +32,7 @@ public record RerankResponse(
                 result.model(),
                 pipeline.candidates(),
                 result.latencyMs(),
-                result.results());
+                result.results(),
+                pipeline.retrieval());
     }
 }

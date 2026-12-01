@@ -20,6 +20,10 @@
 | Answer model / temperature | `gemini-3.5-flash-lite` / `0.1` | `LLM_CHAT_MODEL` / `LLM_ANSWER_TEMPERATURE` |
 | Golden Evaluation Set | `classpath:eval/golden-set.json` | `APP_EVAL_GOLDEN_SET_RESOURCE` |
 | Pause between golden questions (ms, `0..60000`) | `0` | `APP_EVAL_DELAY_MS` |
+| Candidates from retrieval-pre (`false` = direct vector search) | `true` | `APP_RETRIEVAL_PRE_ENABLED` |
+| retrieval-pre Eureka service id | `retrieval-pre` | `APP_RETRIEVAL_PRE_SERVICE_ID` |
+| retrieval-pre direct URL (skips Eureka, e.g. `http://localhost:8083`) | *(empty)* | `APP_RETRIEVAL_PRE_URL` |
+| retrieval-pre read timeout (connect timeout capped at `1000`) | `8000` | `APP_RETRIEVAL_PRE_TIMEOUT_MS` |
 
 Invalid values (e.g. `APP_RERANK_TOP_K > APP_RERANK_TOP_N`, threshold outside `0..1`, non-positive budget/timeout) are replaced by the defaults above and logged as `WARN`. A threshold of `0` is valid for both `APP_SIMILARITY_THRESHOLD` and `APP_RERANK_SCORE_THRESHOLD` (disables that `"I don’t know."` gate, useful for calibration).
 
@@ -38,7 +42,7 @@ Invalid values (e.g. `APP_RERANK_TOP_K > APP_RERANK_TOP_N`, threshold outside `0
 - If `COHERE_API_KEY` is empty or the Cohere API fails/times out, log a warning and gracefully fall back to the original vector similarity ordering.
 
 #### Endpoint: `POST /rerank` (via gateway: `POST http://localhost:8080/retrieval-post/rerank`)
-Runs a vector search for the top `APP_RERANK_TOP_N` latest chunks (`is_latest == true`), then reranks them with Cohere down to `APP_RERANK_TOP_K`. Until `retrieval-pre` hands over its fused candidates, `retrieval-post` fetches candidates itself.
+Gets the top `APP_RERANK_TOP_N` candidates from `retrieval-pre` (see *Week 3 — Candidates from retrieval-pre* below), then reranks them with Cohere down to `APP_RERANK_TOP_K`. If retrieval-pre is disabled or unavailable, `retrieval-post` searches pgvector itself (latest versions only, `is_latest == true`).
 
 ```bash
 curl -X POST http://localhost:8080/retrieval-post/rerank \
@@ -65,6 +69,48 @@ curl -X POST http://localhost:8080/retrieval-post/rerank \
 - `reranked=false` + `fallbackReason` (`MISSING_API_KEY`, `TIMEOUT`, `API_ERROR`, `INVALID_RESPONSE`): Cohere was skipped or failed; results keep vector similarity order and `rerankScore` is `null`.
 - `400 Bad Request`: missing/blank `query`, query longer than 1000 characters, or malformed JSON.
 - `503 Service Unavailable`: vector search (embedding API or pgvector) failed.
+
+### Week 3 — Candidates from retrieval-pre (end-to-end integration)
+`/rerank`, `/context`, `/answer` and `/eval/run` take their candidates from `retrieval-pre` `POST /query/expand`: metadata filters → normalization → acronym expansion → multi-query variants → one pgvector search per query → RRF fusion (top `APP_RERANK_TOP_N`).
+
+- **Discovery:** the instance is found through Eureka (`APP_RETRIEVAL_PRE_SERVICE_ID`, client-side load balancing). `APP_RETRIEVAL_PRE_URL` skips Eureka (local runs).
+- **Ordering and scores:**
+  - RRF order is kept as the candidate order.
+  - Each candidate's score is its best cosine similarity across the fused queries, so the vector relevance gate (`APP_SIMILARITY_THRESHOLD`) keeps its scale when Cohere falls back.
+  - Cohere reranks against the user's query, not the expanded one.
+- **Optional filters:** every endpoint accepts `filters` next to `query`, with the same fields and rules as retrieval-pre's `/filters/validate`:
+
+```bash
+curl -X POST http://localhost:8080/retrieval-post/answer \
+  -H "Content-Type: application/json" \
+  -d '{"query":"Which consensus algorithm forms the basis of etcd?","filters":{"doc_id":"cncf-storage-landscape-whitepaper"}}'
+```
+
+- **Responses** carry a `retrieval` block:
+
+```json
+"retrieval": {
+  "source": "RETRIEVAL_PRE", "fallbackReason": null,
+  "expandedQuery": "how to roll back a K8s (Kubernetes) deployment with kubectl",
+  "retrievalQueries": ["how to roll back a K8s (Kubernetes) deployment with kubectl", "kubectl rollout undo deployment", "…"],
+  "multiQueryFallback": false
+}
+```
+
+- **Fallback rules:**
+
+| Situation | Result |
+|---|---|
+| retrieval-pre answers | `source = RETRIEVAL_PRE` |
+| retrieval-pre returns `400` (e.g. unknown filter field) | `400` with retrieval-pre's message, no fallback |
+| retrieval-pre unreachable (no Eureka instance, timeout, `5xx`), **no filters** | direct vector search: `source = VECTOR_SEARCH`, `fallbackReason = RETRIEVAL_PRE_UNAVAILABLE` (details only in the log) |
+| retrieval-pre unreachable, **filters sent** | `503` (`"Candidate retrieval is temporarily unavailable"`): filters are never silently ignored |
+| `APP_RETRIEVAL_PRE_ENABLED=false` | direct vector search; a request with `filters` gets `400` |
+
+- **Behaviour seen live:**
+  - Right after `retrieval-post` starts, it may not see retrieval-pre in Eureka for about 30 s. Unfiltered requests fall back during that time.
+  - A stopped retrieval-pre container costs at most the `1 s` connect timeout before the fallback (measured: 3.3 s total answer latency).
+- `400` validation: `filters` must have at most 20 entries, without blank names or values. Fields, operators and values are validated by retrieval-pre.
 
 ### Task 2 — Neighbor Stitching with Token Budget
 - Expand top chunks with adjacent sibling chunks (`chunk_index - 1`, `chunk_index + 1`) for the same `doc_id` and `version`.
@@ -95,6 +141,7 @@ curl -X POST http://localhost:8080/retrieval-post/context \
 
 **Stitching rules**
 - Neighbors (`chunk_index ± 1`, same `doc_id` + `version`) are loaded by position from `vector_store` (no embedding call).
+- Request `filters` also apply to neighbors. `doc_id`, `version`, `source` and `is_latest` are the same for every chunk of a document version, so neighbors always satisfy them. `page` differs per chunk: with a `page` filter only neighbors on one of the requested pages (and with a known page) are stitched, so `/context`, `/answer` and their citations never include pages outside the filter. Under `logic=OR` this is stricter than the filter itself, never looser.
 - Adjacent/overlapping chunks are merged into one contiguous passage; each chunk appears once and the text repeated by ingestion overlap (`APP_CHUNK_OVERLAP`) is removed when joining.
 - Token budget (`APP_TOKEN_BUDGET`, counted with the same CL100K tokenizer as ingestion): reranked hits first in rank order (a hit that does not fit is dropped whole → `droppedHits`), then neighbors in the order of their hit's rank. Each addition is charged by the tokens of the stitched text it actually adds (overlap removed), so `totalTokens <= tokenBudget` holds exactly.
 - Neighbor metadata is matched as text (no SQL casts), so malformed metadata of other documents cannot break the lookup; unparsable `page` values become `null`.
@@ -215,9 +262,27 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: a
   ]
 }
 ```
-*(Top-level numbers from the live run below; the `questions[]` entry is shortened.)*
+*(Top-level numbers from the first live run below; the `questions[]` entry is shortened.)*
 
-**Live run (2026-11-30, Docker stack through `api-gateway`, 385 chunks / 4 PDFs, Cohere trial key, `APP_EVAL_DELAY_MS=0`):**
+**Live run on the full system (2026-11-30, Week 3 E2E: candidates from retrieval-pre, 385 chunks / 4 PDFs, Cohere trial key, `APP_EVAL_DELAY_MS=0`):**
+
+| Metric | Result | Target |
+|---|---|---|
+| `Recall@5` | `0.98` | `>= 0.80` ✅ |
+| `MRR` | `0.95` | `>= 0.70` ✅ |
+| `Faithfulness` | `1.00` (26 answers judged, 1 judge error) | `>= 0.90` ✅ |
+| In-scope answered | `27/28` | — |
+| Out-of-scope refused with exact `"I don’t know."` | `10/10` | — |
+| `topicCoverage` | `0.80` | — |
+
+- `errors = 0`, `vectorSearchCandidates = 0` (every question used retrieval-pre), `passed = true`, `257 s`.
+- `MRR` rose from `0.90` to `0.95` compared with direct vector search, with a similar number of Cohere `429` fallbacks (7 vs 8).
+- Deviations:
+  - `kubectl-002` was refused as `UNCITED`: the model wrote one sentence without a marker.
+  - `security-002` found one of its two labelled pages (recall `0.5`), on a question where Cohere had fallen back.
+- The run takes over 4 minutes now that every question also gets multi-query variants. Keep it under the gateway's `5m` response timeout, or run a subset with `questionIds`.
+
+**First live run (2026-11-30, before the E2E integration: direct vector search, `APP_EVAL_DELAY_MS=0`):**
 
 | Metric | Result | Target |
 |---|---|---|
@@ -251,7 +316,7 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: a
   - A question whose retrieval or generation still fails is recorded with `error` (`errors` counter) and the run continues; it is left out of the averages and makes `passed=false`.
   - A judge failure that persists (call error, invalid JSON, no claims) is recorded as `judgeError` (`judgeErrors` counter); that answer is left out of `faithfulness`. The raw judge output is logged at `WARN` when it cannot be parsed.
   - `rerankFallbacks` counts questions where Cohere fell back to vector order (e.g. trial-key rate limit `~10 req/min`). Set `APP_EVAL_DELAY_MS=6000` to space the calls.
-- **Cost & time:** about one embedding, one Cohere call and one Gemini answer per question, plus one judge call per answered question (≈ 40 + 40 + 30 calls, about 2–3 min for the full set). Keep `APP_EVAL_DELAY_MS × questions` under the gateway's `5m` response timeout, or run a subset with `questionIds`.
+- **Cost & time:** about one embedding, one Cohere call and one Gemini answer per question, plus one judge call per answered question plus retrieval-pre's variant generation and per-variant embeddings (about 4–5 min for the full set). Keep `APP_EVAL_DELAY_MS × questions` under the gateway's `5m` response timeout, or run a subset with `questionIds`.
 - Errors:
   - `400 Bad Request`: unknown or blank id in `questionIds`, more than 100 ids, or malformed JSON (checked before any model call).
   - `409 Conflict`: another evaluation run is still in progress (only one at a time, because every run makes dozens of paid calls).

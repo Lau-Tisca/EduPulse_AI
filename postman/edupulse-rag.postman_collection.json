@@ -1428,7 +1428,7 @@
     },
     {
       "name": "3. Retrieval Post-Processing & E2E",
-      "description": "Story 4 (retrieval-post): live endpoints for Cohere cross-encoder reranking (POST /rerank), neighbor stitching with token budget (POST /context), and grounded cited answers + exact \"I don’t know.\" out-of-scope refusal (POST /answer), the golden-set evaluation harness with Recall@5 / MRR / Faithfulness gates (POST /eval/run, Task 4), plus a Week 3 placeholder for the full E2E pipeline.",
+      "description": "Story 4 (retrieval-post): live endpoints for Cohere cross-encoder reranking (POST /rerank), neighbor stitching with token budget (POST /context), and grounded cited answers + exact \"I don’t know.\" out-of-scope refusal (POST /answer), the golden-set evaluation harness with Recall@5 / MRR / Faithfulness gates (POST /eval/run, Task 4), plus the Week 3 end-to-end flow where retrieval-post takes its candidates from retrieval-pre (normalization, acronym expansion, multi-query + RRF, metadata filters).",
       "item": [
         {
           "name": "Rerank — Top-K Candidates with Citation Metadata (200)",
@@ -1894,23 +1894,32 @@
           "response": []
         },
         {
-          "name": "[PLACEHOLDER] E2E Chained RAG Query — Pre-Retrieval + Post-Retrieval (Week 3)",
+          "name": "E2E — Acronym Query via retrieval-pre (Multi-Query + RRF) -> Cited Answer (200)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// PLACEHOLDER (Week 3 E2E Integration — retrieval-pre fused candidates -> retrieval-post).",
-                  "// Update endpoint/payload once Alex and Antonio finalize the cross-service candidate contract:",
-                  "//",
-                  "// pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "// const body = pm.response.json();",
-                  "// pm.test('grounded cited answer generated from filtered, normalized, RRF-fused candidates', () => {",
-                  "//   pm.expect(body.refused).to.eql(false);",
-                  "//   pm.expect(body.answer).to.match(/\\[\\d+\\]/);",
-                  "//   pm.expect(body.citations).to.be.an('array').that.is.not.empty;",
-                  "// });"
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('candidates came from retrieval-pre (not the direct vector-search fallback)', () => {",
+                  "  pm.expect(body.retrieval.source).to.eql('RETRIEVAL_PRE');",
+                  "  pm.expect(body.retrieval.fallbackReason).to.eql(null);",
+                  "  pm.expect(body.candidates).to.be.above(0);",
+                  "});",
+                  "pm.test('query was normalized and K8s expanded to Kubernetes', () => {",
+                  "  pm.expect(body.retrieval.expandedQuery).to.include('Kubernetes');",
+                  "  pm.expect(body.retrieval.expandedQuery.toLowerCase()).to.not.include('please');",
+                  "  pm.expect(body.retrieval.retrievalQueries).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(body.retrieval.retrievalQueries[0]).to.eql(body.retrieval.expandedQuery);",
+                  "});",
+                  "pm.test('grounded answer with inline citations from the kubectl reference', () => {",
+                  "  pm.expect(body.refused).to.eql(false);",
+                  "  pm.expect(body.answer).to.match(/\\[\\d+\\]/);",
+                  "  pm.expect(body.citations).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(body.citations.map(c => c.docId)).to.include('kubectl-quick-reference');",
+                  "});"
                 ]
               }
             }
@@ -1925,7 +1934,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"query\": \"Hi, can you please explain how K8s RBAC works?\",\n  \"filters\": {\n    \"is_latest\": \"true\"\n  }\n}",
+              "raw": "{\n  \"query\": \"Hi, can you please tell me how to roll back a K8s deployment with kubectl?\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1942,7 +1951,107 @@
                 "answer"
               ]
             },
-            "description": "PLACEHOLDER for Week 3 end-to-end RAG flow connecting retrieval-pre (filter validation, normalization, acronym expansion, multi-query RRF) to retrieval-post (rerank, neighbor stitching, cited answer / refusal)."
+            "description": "Week 3 end-to-end flow through api-gateway: retrieval-post asks retrieval-pre (found through Eureka) for candidates via POST /query/expand — normalization (polite prefix removed), acronym expansion (K8s -> Kubernetes), multi-query variants and RRF fusion — then Cohere rerank, neighbor stitching, the relevance gate and a cited answer. The `retrieval` block of the response shows the candidate source, expanded query and fused queries. Right after a restart retrieval-post may not see retrieval-pre in Eureka yet (~30 s) and falls back to VECTOR_SEARCH; rerun after a short wait."
+          },
+          "response": []
+        },
+        {
+          "name": "E2E — doc_id Filter via retrieval-pre Restricts Citations (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('filtered candidates came from retrieval-pre', () => {",
+                  "  pm.expect(body.retrieval.source).to.eql('RETRIEVAL_PRE');",
+                  "});",
+                  "pm.test('answered only from the filtered document', () => {",
+                  "  pm.expect(body.refused).to.eql(false);",
+                  "  pm.expect(body.citations).to.be.an('array').that.is.not.empty;",
+                  "  body.citations.forEach(c => pm.expect(c.docId).to.eql('cncf-storage-landscape-whitepaper'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"Which consensus algorithm forms the basis of etcd?\",\n  \"filters\": {\n    \"doc_id\": \"cncf-storage-landscape-whitepaper\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/answer",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "description": "Metadata filters sent to retrieval-post are applied by retrieval-pre (typed pgvector filter + default is_latest=true), so every citation comes from the requested document. If retrieval-pre is unavailable, a filtered request returns 503 instead of silently ignoring the filter."
+          },
+          "response": []
+        },
+        {
+          "name": "E2E — Invalid Filter Rejected by retrieval-pre -> 400 Bad Request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "pm.test('retrieval-pre validation message is passed on', () => {",
+                  "  pm.expect(pm.response.json().detail).to.include('password');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What is a Pod?\",\n  \"filters\": {\n    \"password\": \"x\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/answer",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "description": "retrieval-pre rejects unknown filter fields with 400 before any LLM or vector call; retrieval-post passes that 400 and its message on instead of falling back to an unfiltered search."
           },
           "response": []
         }

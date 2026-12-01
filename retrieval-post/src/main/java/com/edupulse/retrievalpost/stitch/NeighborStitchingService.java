@@ -1,5 +1,6 @@
 package com.edupulse.retrievalpost.stitch;
 
+import com.edupulse.retrievalpost.common.MetadataValues;
 import com.edupulse.retrievalpost.config.RetrievalPostProperties;
 import com.edupulse.retrievalpost.rerank.RankedChunk;
 import java.util.ArrayList;
@@ -35,6 +36,8 @@ import org.springframework.stereotype.Service;
 public class NeighborStitchingService {
 
     static final int NEIGHBOR_WINDOW = 1;
+    /** Filter key whose value differs between a hit and its neighbors (see {@link #stitch(List, Map)}). */
+    static final String PAGE_FILTER = "page";
 
     private static final Logger log = LoggerFactory.getLogger(NeighborStitchingService.class);
 
@@ -53,7 +56,20 @@ public class NeighborStitchingService {
         this.tokenCounter = tokenCounter;
     }
 
+    /** Stitching without metadata filters (equivalent to {@code stitch(hits, Map.of())}). */
     public StitchedContext stitch(List<RankedChunk> hits) {
+        return stitch(hits, Map.of());
+    }
+
+    /**
+     * @param filters the request's metadata filters (retrieval-pre format). Neighbors share {@code doc_id} and
+     *                {@code version} with their hit, and {@code source} / {@code is_latest} are the same for every
+     *                chunk of a document version, so those filters always hold for neighbors. {@code page} differs
+     *                per chunk: with a {@code page} filter only neighbors on one of the requested pages are added
+     *                (stricter than needed under {@code logic=OR}, but never adds content outside the filter).
+     */
+    public StitchedContext stitch(List<RankedChunk> hits, Map<String, String> filters) {
+        Set<Integer> allowedPages = allowedPages(filters);
         if (hits == null || hits.isEmpty()) {
             return new StitchedContext(List.of(), 0, tokenBudget, 0, true);
         }
@@ -103,6 +119,7 @@ public class NeighborStitchingService {
 
         int addedNeighbors = 0;
         int skippedNeighbors = 0;
+        int filteredNeighbors = 0;
         for (RankedChunk anchor : anchors) {
             if (!isPositioned(anchor)) {
                 continue;
@@ -113,6 +130,10 @@ public class NeighborStitchingService {
                 int index = anchor.chunkIndex() + offset;
                 NeighborChunk neighbor = candidates.get(index);
                 if (offset == 0 || neighbor == null || budget.contains(key, index)) {
+                    continue;
+                }
+                if (allowedPages != null && (neighbor.page() == null || !allowedPages.contains(neighbor.page()))) {
+                    filteredNeighbors++;
                     continue;
                 }
                 if (budget.tryAdd(key, index, Piece.neighbor(neighbor))) {
@@ -127,8 +148,8 @@ public class NeighborStitchingService {
         int totalTokens = passages.stream().mapToInt(StitchedPassage::tokenCount).sum();
         boolean neighborsAvailable = failedLookups == 0;
         log.info("Neighbor stitching done: hits={}, kept={}, dropped={}, neighborsAdded={}, neighborsSkipped={}, "
-                        + "passages={}, totalTokens={}, budget={}, failedLookups={}",
-                hits.size(), anchors.size(), dropped, addedNeighbors, skippedNeighbors,
+                        + "neighborsFilteredByPage={}, passages={}, totalTokens={}, budget={}, failedLookups={}",
+                hits.size(), anchors.size(), dropped, addedNeighbors, skippedNeighbors, filteredNeighbors,
                 passages.size(), totalTokens, tokenBudget, failedLookups);
         return new StitchedContext(passages, totalTokens, tokenBudget, dropped, neighborsAvailable);
     }
@@ -249,6 +270,25 @@ public class NeighborStitchingService {
         return new StitchedPassage(rank, key.docId(), key.version(), source, List.copyOf(pages),
                 List.copyOf(chunkIndexes), List.copyOf(anchorIndexes), rerankScore, vectorScore,
                 count(text), text);
+    }
+
+    /**
+     * Pages allowed by a {@code page} filter ({@code "7"} or {@code "3,4"}), or {@code null} when there is none.
+     * Values that are not whole numbers match no page (retrieval-pre already rejects them with {@code 400}).
+     */
+    static Set<Integer> allowedPages(Map<String, String> filters) {
+        String raw = filters == null ? null : filters.get(PAGE_FILTER);
+        if (raw == null) {
+            return null;
+        }
+        Set<Integer> pages = new HashSet<>();
+        for (String part : raw.split(",")) {
+            Integer page = MetadataValues.asInteger(part.trim());
+            if (page != null) {
+                pages.add(page);
+            }
+        }
+        return pages;
     }
 
     private int count(String text) {

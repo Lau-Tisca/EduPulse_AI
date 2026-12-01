@@ -7,6 +7,7 @@ import com.edupulse.retrievalpost.dto.ContextResponse;
 import com.edupulse.retrievalpost.dto.QueryRequest;
 import com.edupulse.retrievalpost.dto.RerankResponse;
 import com.edupulse.retrievalpost.pipeline.RetrievalPipeline;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -44,23 +45,26 @@ public class RetrievalController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     public RerankResponse rerank(@RequestBody(required = false) QueryRequest request) {
         String query = QueryValidator.validate(request);
-        log.info("Rerank request received: queryLength={}", query.length());
-        return RerankResponse.of(pipeline.rerank(query));
+        Map<String, String> filters = QueryValidator.filters(request);
+        log.info("Rerank request received: queryLength={}, filters={}", query.length(), filters.keySet());
+        return RerankResponse.of(pipeline.rerank(query, filters));
     }
 
     @PostMapping(path = "/context", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public ContextResponse context(@RequestBody(required = false) QueryRequest request) {
         String query = QueryValidator.validate(request);
-        log.info("Context request received: queryLength={}", query.length());
-        return ContextResponse.of(pipeline.context(query));
+        Map<String, String> filters = QueryValidator.filters(request);
+        log.info("Context request received: queryLength={}, filters={}", query.length(), filters.keySet());
+        return ContextResponse.of(pipeline.context(query, filters));
     }
 
     @PostMapping(path = "/answer", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     public AnswerResponse answer(@RequestBody(required = false) QueryRequest request) {
         String query = QueryValidator.validate(request);
-        log.info("Answer request received: queryLength={}", query.length());
-        return AnswerResponse.of(answerService.answer(query), answerGenerator.modelName());
+        Map<String, String> filters = QueryValidator.filters(request);
+        log.info("Answer request received: queryLength={}, filters={}", query.length(), filters.keySet());
+        return AnswerResponse.of(answerService.answer(query, filters), answerGenerator.modelName());
     }
 }

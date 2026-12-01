@@ -22,7 +22,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Evaluation harness (Story 4 — Task 4): runs every golden question through the same path as {@code POST /answer}
- * (retrieval → Cohere rerank → neighbor stitching → relevance gate → cited answer) and scores it.
+ * (retrieval-pre multi-query + RRF candidates → Cohere rerank → neighbor stitching → relevance gate → cited answer)
+ * and scores it.
  * <ul>
  *   <li>Retrieval (in-scope): page-level {@code Recall@5} and reciprocal rank of the top-5 reranked chunks.</li>
  *   <li>Faithfulness (every non-refused answer): share of claims supported by the stitched passages, judged by
@@ -101,9 +102,11 @@ public class EvaluationService {
 
         EvaluationReport report = EvaluationReport.summarize(loader.location(), goldenSet.version(),
                 startedAt.toString(), elapsedMs(started), results);
-        log.info("Evaluation run finished: questions={}, errors={}, rerankFallbacks={}, recallAt5={}, mrr={}, "
-                        + "faithfulness={}, outOfScopeRefusalAccuracy={}, passed={}, durationMs={}",
-                report.totalQuestions(), report.errors(), report.rerankFallbacks(), report.recallAt5(),
+        log.info("Evaluation run finished: questions={}, errors={}, rerankFallbacks={}, vectorSearchCandidates={}, "
+                        + "recallAt5={}, mrr={}, faithfulness={}, outOfScopeRefusalAccuracy={}, passed={}, "
+                        + "durationMs={}",
+                report.totalQuestions(), report.errors(), report.rerankFallbacks(),
+                report.vectorSearchCandidates(), report.recallAt5(),
                 report.mrr(), report.faithfulness(), report.outOfScopeRefusalAccuracy(), report.passed(),
                 report.durationMs());
         return report;
@@ -183,12 +186,14 @@ public class EvaluationService {
 
         long latencyMs = elapsedMs(started);
         log.info("Evaluation question done: id={}, inScope={}, refused={}, reason={}, recallAt5={}, "
-                        + "firstRelevantRank={}, faithfulness={}, reranked={}, latencyMs={}",
+                        + "firstRelevantRank={}, faithfulness={}, reranked={}, source={}, latencyMs={}",
                 question.id(), question.inScope(), result.refused(), result.refusalReason(), recall,
-                firstRelevantRank, faithfulness, result.pipeline().rerank().reranked(), latencyMs);
+                firstRelevantRank, faithfulness, result.pipeline().rerank().reranked(),
+                result.pipeline().retrieval() == null ? null : result.pipeline().retrieval().source(), latencyMs);
         return new QuestionResult(question.id(), question.inScope(), question.category(), result.answer(),
                 result.refused(), result.refusalReason(), correctOutcome, recall, reciprocalRank, firstRelevantRank,
-                faithfulness, claims, unsupported, topicCoverage, result.pipeline().rerank().reranked(), latencyMs,
+                faithfulness, claims, unsupported, topicCoverage, result.pipeline().rerank().reranked(),
+                result.pipeline().retrieval() == null ? null : result.pipeline().retrieval().source(), latencyMs,
                 judgeError, null);
     }
 

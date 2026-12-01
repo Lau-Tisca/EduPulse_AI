@@ -16,6 +16,7 @@ import com.edupulse.retrievalpost.rerank.RerankResult;
 import com.edupulse.retrievalpost.stitch.StitchedContext;
 import com.edupulse.retrievalpost.stitch.StitchedPassage;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -48,7 +49,7 @@ class AnswerServiceTest {
         RerankResult rerank = new RerankResult(List.of(hit), reranked,
                 reranked ? null : RerankFallbackReason.API_ERROR, "rerank-v3.5", 50);
         int tokens = java.util.Arrays.stream(passages).mapToInt(StitchedPassage::tokenCount).sum();
-        when(pipeline.context(QUERY)).thenReturn(new PipelineResult(QUERY, 20, rerank,
+        when(pipeline.context(QUERY, Map.of())).thenReturn(new PipelineResult(QUERY, 20, rerank,
                 new StitchedContext(List.of(passages), tokens, 2500, 0, true)));
     }
 

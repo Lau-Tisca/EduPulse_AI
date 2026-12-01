@@ -38,7 +38,7 @@ class CandidateRetrieverTest {
                 Document.builder().id("b").text("node").score(0.74).build());
         when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(found);
 
-        List<Document> candidates = retriever.retrieve("What is a Pod?");
+        List<Document> candidates = retriever.retrieve("What is a Pod?").documents();
 
         assertThat(candidates).isEqualTo(found);
         ArgumentCaptor<SearchRequest> request = ArgumentCaptor.forClass(SearchRequest.class);
@@ -54,7 +54,7 @@ class CandidateRetrieverTest {
     void returnsEmptyListWhenVectorStoreReturnsNull() {
         when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(null);
 
-        assertThat(retriever.retrieve("query")).isEmpty();
+        assertThat(retriever.retrieve("query").documents()).isEmpty();
     }
 
     @Test
