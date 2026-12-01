@@ -216,4 +216,25 @@ class AnswerServiceTest {
 
         assertThatThrownBy(() -> service.answer(QUERY)).isInstanceOf(AnswerGenerationException.class);
     }
+
+    @Test
+    void abbreviateKeepsShortModelTextOnOneLogLine() {
+        assertThat(AnswerService.abbreviate("Run `kubectl scale`.\nForged line\r\u0007"))
+                .isEqualTo("Run `kubectl scale`.\\nForged line\\r?");
+    }
+
+    @Test
+    void abbreviateEscapesUnicodeLineSeparatorsAndC1Controls() {
+        // U+2028 / U+2029 / U+0085 are line terminators for many log viewers but not ASCII \p{Cntrl}
+        assertThat(AnswerService.abbreviate("a b c\u0085d"))
+                .isEqualTo("a?b?c?d")
+                .doesNotContain(" ", " ", "\u0085");
+    }
+
+    @Test
+    void abbreviateShortensLongModelText() {
+        String abbreviated = AnswerService.abbreviate("x".repeat(500));
+
+        assertThat(abbreviated).hasSize(120).endsWith("...");
+    }
 }

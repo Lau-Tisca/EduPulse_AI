@@ -4,6 +4,7 @@ import com.edupulse.retrievalpost.config.RetrievalPostProperties;
 import com.edupulse.retrievalpost.rerank.CohereRerankClient.RerankHit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,7 +58,8 @@ public class RerankService {
             log.info("Rerank applied: model={}, candidates={}, kept={}, topScore={}, latencyMs={}",
                     settings.model(), pool.size(), ranked.size(),
                     ranked.isEmpty() ? null : ranked.getFirst().rerankScore(), latencyMs);
-            return new RerankResult(List.copyOf(ranked), true, null, settings.model(), latencyMs);
+            return new RerankResult(List.copyOf(ranked), true, null, settings.model(), latencyMs,
+                    fallbackVectorScore(pool, topK));
         } catch (CohereRerankException ex) {
             logFallback(ex);
             return fallback(pool, topK, ex.reason(), startedAt);
@@ -74,6 +76,18 @@ public class RerankService {
             ranked.add(RankedChunk.from(pool.get(i), i + 1, null));
         }
         return new RerankResult(List.copyOf(ranked), false, reason, settings.model(), elapsedMs(startedAt));
+    }
+
+    /**
+     * Best cosine among the chunks a fallback would keep (the first {@code topK} in retrieval order), i.e. the
+     * score the vector gate would compare had Cohere failed.
+     */
+    static Double fallbackVectorScore(List<Document> pool, int topK) {
+        return pool.subList(0, Math.min(topK, pool.size())).stream()
+                .map(Document::getScore)
+                .filter(Objects::nonNull)
+                .max(Double::compare)
+                .orElse(null);
     }
 
     private void logFallback(CohereRerankException ex) {

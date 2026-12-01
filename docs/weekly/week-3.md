@@ -83,10 +83,20 @@
     - The retrieval-pre candidate log reports the highest cosine score (`maxVectorScore`) instead of the first candidate's score (RRF order is not score order).
     - **Page filter applied to neighbor stitching:** filters are now also passed to neighbor stitching. With a `page` filter, only neighbors on a requested page are stitched, so `/context`, `/answer` and their citations stay inside the filter. `doc_id`, `version`, `source` and `is_latest` are the same for every chunk of a document version, so neighbors already satisfied them.
     - Flagged but not changed: the "missing load balancer" finding. `spring-cloud-starter-loadbalancer` already comes in through `spring-cloud-starter-netflix-eureka-client` (checked with `mvn dependency:tree`).
-    - Tests added for each fix; the module suite passes (`mvn test -pl retrieval-post`, 192 tests).
+    - Tests added for each fix; the module suite passes (`mvn test -pl retrieval-post`, 192 tests). PR #11 merged into `main`.
+  - **Reviewed and approved PR #12** (gateway hardening). Asked for the teammate note to say "add the new block to your existing `.env`" instead of "replace `.env`", and pointed out the `curl` examples without `X-API-Key` in the ingest SPECs.
+  - **Gateway API key on the `retrieval-post` side:** the `curl` examples in `retrieval-post/SPEC.md` send `X-API-Key: $GATEWAY_API_KEY`, and the module Postman collection uses collection-level `X-API-Key: {{gatewayApiKey}}` auth (`noauth` on the public health check).
+  - **Prompt tuning (why 1 in-scope question was refused):** `kubectl-002` was refused as `UNCITED` because the model answered with one correct sentence (`kubectl scale --replicas=3 rs/foo`) but no `[n]` marker. Rule 1 of the system prompt now also covers one-sentence and command answers, with an example. Live on the two kubectl questions, refusals went from 4 of 6 answers to 0 of 10. The citation check is unchanged, and the `UNCITED` warning now logs the start of the raw answer (line breaks escaped).
+  - **Threshold calibration data in the eval report:** every question now reports `bestRerankScore` and `fallbackVectorScore`, and the report has `scoreSeparation` (lowest in-scope vs highest out-of-scope score and the margin, for both gates).
+  - **Final evaluation run** (through the `X-API-Key` gateway, 38 questions, `APP_EVAL_DELAY_MS=6000`, 346 s): `Recall@5 = 1.00`, `MRR = 0.96`, `Faithfulness = 1.00`, 28/28 in-scope answered, 10/10 out-of-scope refused with exact `"I don’t know."`, 0 errors, 0 Cohere fallbacks, `passed = true`.
+    - Rerank gate: in-scope `>= 0.501`, out-of-scope `<= 0.148`. `APP_RERANK_SCORE_THRESHOLD=0.30` stays.
+    - Vector gate (only used when Cohere falls back), exact fallback score: in-scope `>= 0.662`, out-of-scope `<= 0.549`. `0.65` separates them with a `0.012` margin on the in-scope side; `0.60` would leave about `0.05` on both sides. Decision: `APP_SIMILARITY_THRESHOLD` stays at the agreed `0.65` for now.
+  - **Demo section for `retrieval-post`:** checked Part D of `docs/demo-runbook.md` live through the gateway: acronym query (`K8s` → `Kubernetes`, cited answer on page 7), `doc_id` filter (only that document cited), near-domain EC2 question → `"I don’t know."` with `BELOW_THRESHOLD` and `llmCalled: false`.
+  - **PR #13 Copilot review fixes:**
+    - The log escaping also covers Unicode line/paragraph separators (U+2028/U+2029) and C1 controls such as NEL, which `\p{Cntrl}` missed.
+    - The vector calibration score is now exact: `RerankService` computes `fallbackVectorScore`, the best cosine among the first top-K candidates in retrieval (RRF) order, i.e. what the fallback gate compares, also when Cohere succeeded. Copilot suggested using only fallback questions; that would leave no calibration data on runs without fallbacks, so the score itself was made exact instead. Re-run: same gates, in-scope `>= 0.662`, out-of-scope `<= 0.549`.
+  - Tests added for the new report fields, the prompt rule, the log escaping and the fallback score; the module suite passes (`mvn test -pl retrieval-post`, 200 tests).
 - **In Progress:**
-  - Threshold tuning: vector fallback threshold `0.65` vs `0.55`–`0.60`. Also find out why 1 in-scope question is refused in the full-system run (27/28).
-  - Demo section for `retrieval-post`.
-  - PR #11 waiting for Laurențiu's review.
+  - PR `feat/retrieval-post` → `main` with the Week 3 tuning, waiting for Laurențiu's review.
 - **Blockers:**
   - None.

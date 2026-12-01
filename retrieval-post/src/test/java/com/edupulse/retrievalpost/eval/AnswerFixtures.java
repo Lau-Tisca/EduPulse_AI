@@ -27,6 +27,15 @@ final class AnswerFixtures {
                 pipeline(query, reranked, hits), true, 900);
     }
 
+    /** Answer whose rerank step reports {@code fallbackVectorScore} explicitly (it can differ from the hits). */
+    static AnswerResult answeredWithFallbackScore(String query, String answer, Double fallbackVectorScore,
+                                                  RankedChunk... hits) {
+        RerankResult rerank = new RerankResult(List.of(hits), true, null, "rerank-v3.5", 40, fallbackVectorScore);
+        return new AnswerResult(query, answer, false, null, List.of(), relevance(true),
+                new PipelineResult(query, 20, rerank, new StitchedContext(List.of(PASSAGE), 100, 2500, 0, true)),
+                true, 900);
+    }
+
     static AnswerResult refused(String query, RefusalReason reason, RankedChunk... hits) {
         return new AnswerResult(query, AnswerService.I_DONT_KNOW, true, reason, List.of(), relevance(true),
                 pipeline(query, true, hits), false, 300);

@@ -4,6 +4,7 @@
 - **Epic 1 Scope:** **Story 4 Complete (Tasks 1, 2, 3, 4)** (per `epic1_team_plan.md`)
 - **Service Name:** `retrieval-post` (`server.port: ${SERVER_PORT:8084}`)
 - **Schema Role:** `spring.ai.vectorstore.pgvector.initialize-schema=false` (waits for `ingest-static` healthy).
+- **Gateway auth:** every call through `api-gateway` needs `X-API-Key: <GATEWAY_API_KEY>` (value from `.env`); only `GET /retrieval-post/actuator/health` is public. The gateway removes the header before forwarding, so `retrieval-post` itself never sees it.
 
 ---
 
@@ -46,6 +47,7 @@ Gets the top `APP_RERANK_TOP_N` candidates from `retrieval-pre` (see *Week 3 —
 
 ```bash
 curl -X POST http://localhost:8080/retrieval-post/rerank \
+  -H "X-API-Key: $GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"How does Kubernetes RBAC work?"}'
 ```
@@ -82,6 +84,7 @@ curl -X POST http://localhost:8080/retrieval-post/rerank \
 
 ```bash
 curl -X POST http://localhost:8080/retrieval-post/answer \
+  -H "X-API-Key: $GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"Which consensus algorithm forms the basis of etcd?","filters":{"doc_id":"cncf-storage-landscape-whitepaper"}}'
 ```
@@ -121,6 +124,7 @@ Vector search → Cohere rerank → neighbor stitching. Returns the budget-bound
 
 ```bash
 curl -X POST http://localhost:8080/retrieval-post/context \
+  -H "X-API-Key: $GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"How does Kubernetes RBAC work?"}'
 ```
@@ -157,6 +161,7 @@ Vector search → Cohere rerank → neighbor stitching (`/context`) → relevanc
 
 ```bash
 curl -X POST http://localhost:8080/retrieval-post/answer \
+  -H "X-API-Key: $GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"query":"Which consensus algorithm forms the basis of etcd?"}'
 ```
@@ -232,10 +237,10 @@ Calibration on the full golden set (2026-11-28, 38 questions, no Cohere fallback
 Runs every golden question through exactly the same path as `POST /answer` (vector search → Cohere rerank → neighbor stitching → relevance gate → cited answer), scores it, and returns the report synchronously. The body is optional: `{}` (or no body) runs the whole set, `{"questionIds": [...]}` runs a subset.
 
 ```bash
-curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: application/json" -d '{}'
+curl -X POST http://localhost:8080/retrieval-post/eval/run -H "X-API-Key: $GATEWAY_API_KEY" -H "Content-Type: application/json" -d '{}'
 
 # quick smoke run on two questions
-curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: application/json" -d '{"questionIds":["kubectl-001","oos-001"]}'
+curl -X POST http://localhost:8080/retrieval-post/eval/run -H "X-API-Key: $GATEWAY_API_KEY" -H "Content-Type: application/json" -d '{"questionIds":["kubectl-001","oos-001"]}'
 ```
 
 ```json
@@ -247,6 +252,10 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: a
   "recallAt5": 1.0, "hitRateAt5": 1.0, "mrr": 0.9018,
   "faithfulness": 1.0, "judgedAnswers": 28, "judgeErrors": 0,
   "inScopeAnswerRate": 1.0, "outOfScopeRefusalAccuracy": 1.0, "topicCoverage": 0.7887,
+  "scoreSeparation": {
+    "rerank": { "inScopeMin": 0.50, "outOfScopeMax": 0.15, "margin": 0.35, "inScope": 28, "outOfScope": 10 },
+    "vector": { "inScopeMin": 0.60, "outOfScopeMax": 0.47, "margin": 0.13, "inScope": 28, "outOfScope": 10 }
+  },
   "gates": {
     "recallAt5":    { "target": 0.80, "actual": 1.0,    "passed": true },
     "mrr":          { "target": 0.70, "actual": 0.9018, "passed": true },
@@ -258,11 +267,41 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: a
       "answer": "Use `kubectl rollout undo deployment/<name>` [1]. …", "refused": false, "refusalReason": null,
       "correctOutcome": true, "recallAt5": 1.0, "reciprocalRank": 1.0, "firstRelevantRank": 1,
       "faithfulness": 1.0, "claims": 3, "unsupportedClaims": [], "topicCoverage": 0.67,
-      "reranked": true, "latencyMs": 2100, "judgeError": null, "error": null }
+      "reranked": true, "bestRerankScore": 0.91, "fallbackVectorScore": 0.76, "candidateSource": "RETRIEVAL_PRE",
+      "latencyMs": 2100, "judgeError": null, "error": null }
   ]
 }
 ```
 *(Top-level numbers from the first live run below; the `questions[]` entry is shortened.)*
+
+**Final Week 3 run (2026-12-01, after PR #12: through the `X-API-Key`-protected gateway, candidates from retrieval-pre, 385 chunks / 4 PDFs, Cohere trial key, `APP_EVAL_DELAY_MS=6000`, citation prompt tuned):**
+
+| Metric | Result | Target |
+|---|---|---|
+| `Recall@5` | `1.00` (hit rate `1.00`) | `>= 0.80` ✅ |
+| `MRR` | `0.96` | `>= 0.70` ✅ |
+| `Faithfulness` | `1.00` (28/28 answers judged, 0 judge errors) | `>= 0.90` ✅ |
+| In-scope answered | `28/28` | — |
+| Out-of-scope refused with exact `"I don’t know."` | `10/10` (all `BELOW_THRESHOLD`, no LLM call) | — |
+| `topicCoverage` | `0.78` | — |
+
+- `errors = 0`, `rerankFallbacks = 0` (the `6 s` pause keeps Cohere under the trial rate limit), `vectorSearchCandidates = 0`, `passed = true`, `346 s` (under the gateway's `10m` timeout).
+- Compared with the 2026-11-30 run: the `kubectl-002` `UNCITED` refusal is gone (prompt tuning below) and `MRR` went from `0.95` to `0.96` with no Cohere fallbacks.
+
+#### Week 3 prompt tuning — one-sentence command answers
+`kubectl-002` ("scale a ReplicaSet named foo") and sometimes `kubectl-001` were refused as `UNCITED`: the model answered correctly in one sentence (``You can scale … using `kubectl scale --replicas=3 rs/foo`.``) but left out the `[n]` marker, so the citation check refused the answer. Rule 1 of the system prompt now says that one-sentence and command answers need a marker too, with an example (``Run `kubectl get pods` to list the pods [2].``). Measured live on the two questions: before, 4 of 6 answers were refused; after, 10 of 10 were answered with a citation. The citation check itself is unchanged (no uncited answer is ever returned). The `UNCITED` warning now logs the start of the raw answer (line breaks escaped) to make such cases visible.
+
+#### Week 3 threshold calibration (`scoreSeparation`, re-run on 2026-12-01 with the exact fallback score)
+
+| Gate score | Lowest in-scope | Highest out-of-scope | Margin | Threshold | Result on the 38 questions |
+|---|---|---|---|---|---|
+| Cohere `rerank` (`APP_RERANK_SCORE_THRESHOLD`) | `0.501` (`kubectl-005`) | `0.148` (`oos-010`) | `0.35` | `0.30` | 28/28 answered, 10/10 refused; `0.30` sits near the middle of the gap |
+| Cosine `vector` (`APP_SIMILARITY_THRESHOLD`, only when Cohere falls back) | `0.662` (`security-006`) | `0.549` (`oos-010`) | `0.11` | `0.65` (kept) | 28/28 answered, 10/10 refused; `security-006` passes by only `0.012` |
+
+- Any vector threshold from `0.55` to `0.66` separates the two groups on this run. `0.65` stays (agreed value, the cautious side); `0.60` would leave about `0.05` on both sides if fallback refusals of in-scope questions show up later.
+- `fallbackVectorScore` is computed in `RerankService` from the first top-K candidates in retrieval order, exactly the chunks a Cohere fallback keeps (with retrieval-pre that is RRF order, not cosine order), so the vector row is the score the fallback gate would really compare, measured on every question even though no Cohere fallback happened. (The first calibration of the day used the best cosine among the Cohere-reranked chunks, an approximation: in-scope min `0.651`, out-of-scope max `0.545`.)
+- Re-run metrics: identical gates (`Recall@5 1.00`, `MRR 0.96`, `Faithfulness 1.00`, 28/28, 10/10, `passed = true`, 346 s). The first 3 questions ran right after a `retrieval-post` restart, before it saw retrieval-pre in Eureka, and used direct vector search (`vectorSearchCandidates = 3`, the documented fallback); their scores are not the minima.
+- The rerank gate decides almost every request (0 fallbacks with `APP_EVAL_DELAY_MS=6000`), so the vector threshold only matters when Cohere is down or rate-limited.
 
 **Live run on the full system (2026-11-30, Week 3 E2E: candidates from retrieval-pre, 385 chunks / 4 PDFs, Cohere trial key, `APP_EVAL_DELAY_MS=0`):**
 
@@ -280,7 +319,7 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: a
 - Deviations:
   - `kubectl-002` was refused as `UNCITED`: the model wrote one sentence without a marker.
   - `security-002` found one of its two labelled pages (recall `0.5`), on a question where Cohere had fallen back.
-- The run takes over 4 minutes now that every question also gets multi-query variants. Keep it under the gateway's `5m` response timeout, or run a subset with `questionIds`.
+- The run takes over 4 minutes now that every question also gets multi-query variants. Keep it under the gateway's `10m` response timeout (`APP_GATEWAY_RESPONSE_TIMEOUT`), or run a subset with `questionIds`.
 
 **First live run (2026-11-30, before the E2E integration: direct vector search, `APP_EVAL_DELAY_MS=0`):**
 
@@ -306,6 +345,8 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: a
 | `inScopeAnswerRate` | in-scope questions | answered instead of refused |
 | `outOfScopeRefusalAccuracy` | out-of-scope questions | answered with exactly `"I don’t know."` |
 | `topicCoverage` | answered in-scope questions | share of `expectedTopics` mentioned in the answer (case-insensitive) |
+| `questions[].bestRerankScore` / `fallbackVectorScore` | every question that ran | best Cohere relevance score among the top-K chunks (`null` when Cohere fell back), compared with `APP_RERANK_SCORE_THRESHOLD`; and best cosine among the first top-K candidates in retrieval (RRF) order, i.e. exactly what the gate compares with `APP_SIMILARITY_THRESHOLD` when Cohere falls back. `fallbackVectorScore` is also computed when Cohere succeeded, so runs without fallbacks still calibrate the fallback threshold |
+| `scoreSeparation.rerank` / `.vector` | questions carrying that score | `inScopeMin` (lowest in-scope best score), `outOfScopeMax` (highest out-of-scope best score) and `margin = inScopeMin - outOfScopeMax`; a positive margin means any threshold in `(outOfScopeMax, inScopeMin]` answers every in-scope and refuses every out-of-scope question. Used to calibrate both thresholds |
 
 - A chunk is relevant when its `doc_id` and `page` metadata match a labelled pair, the same 1-based page numbering as `vector_store`.
 - `passed` is `true` only when all three gates pass **and** `errors == 0`.
@@ -316,7 +357,7 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run   -H "Content-Type: a
   - A question whose retrieval or generation still fails is recorded with `error` (`errors` counter) and the run continues; it is left out of the averages and makes `passed=false`.
   - A judge failure that persists (call error, invalid JSON, no claims) is recorded as `judgeError` (`judgeErrors` counter); that answer is left out of `faithfulness`. The raw judge output is logged at `WARN` when it cannot be parsed.
   - `rerankFallbacks` counts questions where Cohere fell back to vector order (e.g. trial-key rate limit `~10 req/min`). Set `APP_EVAL_DELAY_MS=6000` to space the calls.
-- **Cost & time:** about one embedding, one Cohere call and one Gemini answer per question, plus one judge call per answered question plus retrieval-pre's variant generation and per-variant embeddings (about 4–5 min for the full set). Keep `APP_EVAL_DELAY_MS × questions` under the gateway's `5m` response timeout, or run a subset with `questionIds`.
+- **Cost & time:** about one embedding, one Cohere call and one Gemini answer per question, plus one judge call per answered question plus retrieval-pre's variant generation and per-variant embeddings (about 4–5 min for the full set). Keep the run (about `APP_EVAL_DELAY_MS × questions` plus 4–5 min) under the gateway's `10m` response timeout (`APP_GATEWAY_RESPONSE_TIMEOUT`), or run a subset with `questionIds`.
 - Errors:
   - `400 Bad Request`: unknown or blank id in `questionIds`, more than 100 ids, or malformed JSON (checked before any model call).
   - `409 Conflict`: another evaluation run is still in progress (only one at a time, because every run makes dozens of paid calls).

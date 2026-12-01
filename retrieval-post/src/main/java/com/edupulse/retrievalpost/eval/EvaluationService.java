@@ -12,8 +12,10 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -184,17 +186,28 @@ public class EvaluationService {
                 ? EvaluationReport.round(topicCoverage(question.expectedTopics(), result.answer()))
                 : null;
 
+        Double bestRerankScore = EvaluationReport.round(best(ranked, RankedChunk::rerankScore));
+        Double fallbackVectorScore = EvaluationReport.round(result.pipeline().rerank().fallbackVectorScore());
+
         long latencyMs = elapsedMs(started);
         log.info("Evaluation question done: id={}, inScope={}, refused={}, reason={}, recallAt5={}, "
-                        + "firstRelevantRank={}, faithfulness={}, reranked={}, source={}, latencyMs={}",
+                        + "firstRelevantRank={}, faithfulness={}, reranked={}, bestRerankScore={}, "
+                        + "fallbackVectorScore={}, source={}, latencyMs={}",
                 question.id(), question.inScope(), result.refused(), result.refusalReason(), recall,
-                firstRelevantRank, faithfulness, result.pipeline().rerank().reranked(),
+                firstRelevantRank, faithfulness, result.pipeline().rerank().reranked(), bestRerankScore,
+                fallbackVectorScore,
                 result.pipeline().retrieval() == null ? null : result.pipeline().retrieval().source(), latencyMs);
         return new QuestionResult(question.id(), question.inScope(), question.category(), result.answer(),
                 result.refused(), result.refusalReason(), correctOutcome, recall, reciprocalRank, firstRelevantRank,
                 faithfulness, claims, unsupported, topicCoverage, result.pipeline().rerank().reranked(),
+                bestRerankScore, fallbackVectorScore,
                 result.pipeline().retrieval() == null ? null : result.pipeline().retrieval().source(), latencyMs,
                 judgeError, null);
+    }
+
+    /** Highest non-null score among the ranked chunks; {@code null} when none carries that score. */
+    static Double best(List<RankedChunk> ranked, Function<RankedChunk, Double> score) {
+        return ranked.stream().map(score).filter(Objects::nonNull).max(Double::compare).orElse(null);
     }
 
     /** Share of expected topics mentioned in the answer (case-insensitive); {@code null} when none are listed. */

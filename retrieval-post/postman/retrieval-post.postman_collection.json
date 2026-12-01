@@ -1,13 +1,37 @@
 {
   "info": {
     "name": "retrieval-post — Rerank, Context & Cited Answers (Story 4, Tasks 1-3)",
-    "description": "Integration tests for retrieval-post through the API gateway: POST /retrieval-post/rerank (Task 1), /context (Task 2) and /answer (Task 3: mandatory citations + exact 'I don’t know.' fallback). Start the stack first: docker compose up -d --build. Run headless with Newman: npx newman run retrieval-post/postman/retrieval-post.postman_collection.json -r cli,json --reporter-json-export retrieval-post/postman/reports/newman-report.json",
+    "description": "Integration tests for retrieval-post through the API gateway: POST /retrieval-post/rerank (Task 1), /context (Task 2) and /answer (Task 3: mandatory citations + exact 'I don’t know.' fallback). Start the stack first: docker compose up -d --build. Protected routes need the gateway key: set the collection variable gatewayApiKey to GATEWAY_API_KEY from .env (the health check is public and sends no key). Run headless with Newman: npx newman run retrieval-post/postman/retrieval-post.postman_collection.json --env-var \"gatewayApiKey=$GATEWAY_API_KEY\" -r cli,json --reporter-json-export retrieval-post/postman/reports/newman-report.json",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-API-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{gatewayApiKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
   },
   "variable": [
     {
       "key": "baseUrl",
       "value": "http://localhost:8080"
+    },
+    {
+      "key": "gatewayApiKey",
+      "value": ""
     }
   ],
   "item": [
@@ -29,6 +53,9 @@
                 "actuator",
                 "health"
               ]
+            },
+            "auth": {
+              "type": "noauth"
             }
           },
           "event": [

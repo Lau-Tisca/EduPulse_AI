@@ -45,10 +45,14 @@ class EvaluationControllerTest {
         gates.put("mrr", new EvaluationReport.Gate(0.70, 0.91, true));
         gates.put("faithfulness", new EvaluationReport.Gate(0.90, 0.95, true));
         QuestionResult question = new QuestionResult("kubectl-001", true, null, "Use kubectl rollout undo [1].",
-                false, null, true, 1.0, 1.0, 1, 1.0, 2, List.of(), 0.67, true, CandidateSource.RETRIEVAL_PRE, 1200,
-                null, null);
+                false, null, true, 1.0, 1.0, 1, 1.0, 2, List.of(), 0.67, true, 0.91, 0.76,
+                CandidateSource.RETRIEVAL_PRE, 1200, null, null);
+        Map<String, EvaluationReport.ScoreSeparation> separation = new LinkedHashMap<>();
+        separation.put("rerank", new EvaluationReport.ScoreSeparation(0.5, 0.15, 0.35, 28, 10));
+        separation.put("vector", new EvaluationReport.ScoreSeparation(0.6, 0.47, 0.13, 28, 10));
         return new EvaluationReport("classpath:eval/golden-set.json", 1, "2026-11-30T12:00:00Z", 95000,
-                38, 28, 10, 0, 0, 0, 0.96, 1.0, 0.91, 0.95, 28, 0, 1.0, 1.0, 0.8, gates, true, List.of(question));
+                38, 28, 10, 0, 0, 0, 0.96, 1.0, 0.91, 0.95, 28, 0, 1.0, 1.0, 0.8, separation, gates, true,
+                List.of(question));
     }
 
     @Test
@@ -67,6 +71,9 @@ class EvaluationControllerTest {
                 .andExpect(jsonPath("$.questions[0].id").value("kubectl-001"))
                 .andExpect(jsonPath("$.questions[0].firstRelevantRank").value(1))
                 .andExpect(jsonPath("$.questions[0].candidateSource").value("RETRIEVAL_PRE"))
+                .andExpect(jsonPath("$.questions[0].bestRerankScore").value(0.91))
+                .andExpect(jsonPath("$.scoreSeparation.rerank.margin").value(0.35))
+                .andExpect(jsonPath("$.scoreSeparation.vector.outOfScopeMax").value(0.47))
                 .andExpect(jsonPath("$.vectorSearchCandidates").value(0));
     }
 

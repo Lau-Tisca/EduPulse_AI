@@ -7,6 +7,7 @@ import com.edupulse.retrievalpost.stitch.StitchedPassage;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -84,7 +85,8 @@ public class AnswerService {
             return refuse(query, RefusalReason.MODEL_DECLINED, relevance, retrieved, true, startedAt);
         }
         if (extraction.citedIds().isEmpty()) {
-            log.warn("Model answer had no valid citation; returning refusal instead (answerChars={})", raw.length());
+            log.warn("Model answer had no valid citation; returning refusal instead (answerChars={}, start: \"{}\")",
+                    raw.length(), abbreviate(raw));
             return refuse(query, RefusalReason.UNCITED, relevance, retrieved, true, startedAt);
         }
         List<String> uncited = citationCoverage.uncitedSentences(extraction.text());
@@ -122,8 +124,20 @@ public class AnswerService {
         return normalized.startsWith("i don't know") || normalized.startsWith("i do not know");
     }
 
-    private static String abbreviate(String text) {
-        return text.length() <= 120 ? text : text.substring(0, 117) + "...";
+    /**
+     * Unicode line/paragraph separators (U+2028, U+2029) and every other control character, including C1 controls
+     * such as NEL (U+0085). {@code \p{Cntrl}} alone covers only ASCII controls.
+     */
+    private static final Pattern LOG_UNSAFE = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}]");
+
+    /**
+     * Shortens model text for a single log line: CR/LF are shown as {@code \r}/{@code \n}, any other line terminator
+     * or control character as {@code ?}, so model output can neither split nor forge log lines.
+     */
+    static String abbreviate(String text) {
+        String shortened = text.length() <= 120 ? text : text.substring(0, 117) + "...";
+        String escaped = shortened.replace("\r", "\\r").replace("\n", "\\n");
+        return LOG_UNSAFE.matcher(escaped).replaceAll("?");
     }
 
     private static long elapsedMs(long startedAt) {
