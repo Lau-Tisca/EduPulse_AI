@@ -2,13 +2,53 @@
   "info": {
     "_postman_id": "d4e8b2c0-7a91-4f5b-8c1e-6a2b9f0e2001",
     "name": "EduPulse RAG — Unified API Collection",
-    "description": "Unified Postman Collection v2.1 for the EduPulse Cloud, DevOps & Kubernetes RAG microservices routed through api-gateway (http://localhost:8080).\n\nPrerequisites:\n1. Copy .env.example to .env and populate POSTGRES_PASSWORD, LLM_API_KEY, VENDOR_WEBHOOK_SECRET (and optional COHERE_API_KEY).\n2. Start the stack: docker compose up -d --build\n3. Import postman/edupulse-local.postman_environment.json and select the 'EduPulse RAG — Local' environment.\n4. (Optional) Populate webhookSecret in your local Postman environment to match VENDOR_WEBHOOK_SECRET before running the valid HMAC webhook request.\n\nNotes:\n- In Docker Compose, only api-gateway (:8080) and eureka-server (127.0.0.1:8761) expose host ports; all 4 RAG services are accessed through {{gatewayUrl}}.\n- Direct service URLs (ingestStaticUrl :8081, ingestDynamicUrl :8082, retrievalPreUrl :8083, retrievalPostUrl :8084) are also provided in the environment for running services directly from IntelliJ.",
+    "description": "Unified Postman Collection v2.1 for the EduPulse Cloud, DevOps & Kubernetes RAG microservices routed through api-gateway (http://localhost:8080).\n\nPrerequisites:\n1. Copy .env.example to .env and populate POSTGRES_PASSWORD, LLM_API_KEY, VENDOR_WEBHOOK_SECRET, GATEWAY_API_KEY (and optional COHERE_API_KEY).\n2. Start the stack: docker compose up -d --build\n3. Import postman/edupulse-local.postman_environment.json and select the 'EduPulse RAG — Local' environment.\n4. Populate gatewayApiKey (matching GATEWAY_API_KEY in .env) and webhookSecret (matching VENDOR_WEBHOOK_SECRET in .env) in your local Postman environment.\n\nSecurity notes:\n- Collection-level auth sends X-API-Key: {{gatewayApiKey}} automatically on protected routes.\n- Public /actuator/health checks and POST /ingest-dynamic/ingest/dynamic/webhook explicitly use noauth to verify public health and HMAC-only webhook bypasses.\n- In Docker Compose, only api-gateway (:8080) and eureka-server (127.0.0.1:8761) expose host ports; all 4 RAG services are accessed through {{gatewayUrl}}.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-API-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{gatewayApiKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const reqAuth = pm.request.auth;",
+          "const isNoAuth = reqAuth && reqAuth.type === 'noauth';",
+          "if (!isNoAuth && !pm.variables.get('gatewayApiKey')) {",
+          "  throw new Error('Set gatewayApiKey in the \"EduPulse RAG — Local\" Postman environment to match GATEWAY_API_KEY in .env before running protected requests.');",
+          "}"
+        ]
+      }
+    }
+  ],
   "variable": [
     {
       "key": "gatewayUrl",
       "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "gatewayApiKey",
+      "value": "",
       "type": "string"
     },
     {
@@ -74,8 +114,8 @@
   ],
   "item": [
     {
-      "name": "0. Health Checks",
-      "description": "Spring Boot Actuator /actuator/health checks for api-gateway, eureka-server, and all four RAG microservices routed through api-gateway.",
+      "name": "0. Health Checks & Gateway Security",
+      "description": "Public Spring Boot Actuator /actuator/health checks (no API key required) plus API Gateway edge security tests: 401 on missing/invalid X-API-Key, hardened response headers, X-Correlation-Id propagation, and 404 for unknown service prefixes (discovery.locator disabled).",
       "item": [
         {
           "name": "API Gateway — Health (200 UP)",
@@ -86,12 +126,21 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('api-gateway is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                  "pm.test('api-gateway is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));",
+                  "pm.test('security headers and X-Correlation-Id are present', () => {",
+                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "  pm.expect(pm.response.headers.get('X-Frame-Options')).to.eql('DENY');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(pm.response.headers.get('X-Correlation-Id')).to.be.a('string').and.not.empty;",
+                  "});"
                 ]
               }
             }
           ],
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
@@ -104,7 +153,7 @@
                 "health"
               ]
             },
-            "description": "Verifies api-gateway (:8080) is healthy."
+            "description": "Verifies api-gateway (:8080) is healthy without requiring X-API-Key and returns hardened security headers + X-Correlation-Id."
           },
           "response": []
         },
@@ -123,6 +172,9 @@
             }
           ],
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
@@ -154,6 +206,9 @@
             }
           ],
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
@@ -167,7 +222,7 @@
                 "health"
               ]
             },
-            "description": "Verifies ingest-static health routed through api-gateway."
+            "description": "Verifies ingest-static public healthcheck routed through api-gateway without X-API-Key."
           },
           "response": []
         },
@@ -186,6 +241,9 @@
             }
           ],
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
@@ -199,7 +257,7 @@
                 "health"
               ]
             },
-            "description": "Verifies ingest-dynamic health routed through api-gateway."
+            "description": "Verifies ingest-dynamic public healthcheck routed through api-gateway without X-API-Key."
           },
           "response": []
         },
@@ -218,6 +276,9 @@
             }
           ],
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
@@ -231,7 +292,7 @@
                 "health"
               ]
             },
-            "description": "Verifies retrieval-pre health routed through api-gateway."
+            "description": "Verifies retrieval-pre public healthcheck routed through api-gateway without X-API-Key."
           },
           "response": []
         },
@@ -250,6 +311,9 @@
             }
           ],
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "header": [],
             "url": {
@@ -263,7 +327,145 @@
                 "health"
               ]
             },
-            "description": "Verifies retrieval-post health routed through api-gateway."
+            "description": "Verifies retrieval-post public healthcheck routed through api-gateway without X-API-Key."
+          },
+          "response": []
+        },
+        {
+          "name": "Gateway Security — Missing API Key Rejected (401 Unauthorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test('error payload contains 401 and correlationId', () => {",
+                  "  pm.expect(body.status).to.eql(401);",
+                  "  pm.expect(body.error).to.eql('Unauthorized');",
+                  "  pm.expect(body.correlationId).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.test('WWW-Authenticate and security headers are set on 401', () => {",
+                  "  pm.expect(pm.response.headers.get('WWW-Authenticate')).to.eql('ApiKey');",
+                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "  pm.expect(pm.response.headers.get('X-Frame-Options')).to.eql('DENY');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"How does Kubernetes RBAC work?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/answer",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "answer"
+              ]
+            },
+            "description": "Verifies api-gateway rejects protected routes with 401 Unauthorized when X-API-Key is omitted."
+          },
+          "response": []
+        },
+        {
+          "name": "Gateway Security — Invalid API Key Rejected (401 Unauthorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test('invalid key returns 401 JSON error', () => {",
+                  "  pm.expect(body.status).to.eql(401);",
+                  "  pm.expect(body.error).to.eql('Unauthorized');",
+                  "  pm.expect(pm.response.headers.get('X-Correlation-Id')).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "invalid-gateway-key-for-negative-test"
+              }
+            ],
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-pre/filters/validate",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-pre",
+                "filters",
+                "validate"
+              ]
+            },
+            "description": "Verifies api-gateway rejects an incorrect X-API-Key with 401 Unauthorized (constant-time SHA-256 comparison)."
+          },
+          "response": []
+        },
+        {
+          "name": "Gateway Security — Unknown Service Prefix Blocked (404 Not Found)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404 Not Found (discovery.locator disabled)', () => pm.response.to.have.status(404));",
+                  "pm.test('X-Correlation-Id and security headers present on 404', () => {",
+                  "  pm.expect(pm.response.headers.get('X-Correlation-Id')).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/eureka-server/actuator/health",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "eureka-server",
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Verifies discovery.locator is disabled so unconfigured Eureka service IDs (such as eureka-server) cannot be reached through api-gateway."
           },
           "response": []
         }
@@ -769,6 +971,9 @@
             }
           ],
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
               {
@@ -843,6 +1048,9 @@
             }
           ],
           "request": {
+            "auth": {
+              "type": "noauth"
+            },
             "method": "POST",
             "header": [
               {
@@ -1827,73 +2035,6 @@
           "response": []
         },
         {
-          "name": "Evaluation Harness — Golden Set Run, Quality Gates Met (200)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
-                  "const report = pm.response.json();",
-                  "pm.test('whole golden set evaluated (>= 35 questions, >= 10 out-of-scope) without errors', () => {",
-                  "  pm.expect(report.totalQuestions).to.be.at.least(35);",
-                  "  pm.expect(report.outOfScopeQuestions).to.be.at.least(10);",
-                  "  pm.expect(report.questions).to.be.an('array').with.lengthOf(report.totalQuestions);",
-                  "  pm.expect(report.errors).to.eql(0);",
-                  "});",
-                  "pm.test('Recall@5 >= 0.80', () => pm.expect(report.recallAt5).to.be.at.least(0.80));",
-                  "pm.test('MRR >= 0.70', () => pm.expect(report.mrr).to.be.at.least(0.70));",
-                  "pm.test('Faithfulness >= 0.90', () => pm.expect(report.faithfulness).to.be.at.least(0.90));",
-                  "pm.test('out-of-scope questions refused with exact \"I don’t know.\"', () => {",
-                  "  pm.expect(report.outOfScopeRefusalAccuracy).to.eql(1);",
-                  "});",
-                  "pm.test('all agreed gates passed', () => {",
-                  "  pm.expect(report.gates.recallAt5.passed).to.eql(true);",
-                  "  pm.expect(report.gates.mrr.passed).to.eql(true);",
-                  "  pm.expect(report.gates.faithfulness.passed).to.eql(true);",
-                  "  pm.expect(report.passed).to.eql(true);",
-                  "});",
-                  "console.log(`Eval: recall@5=${report.recallAt5} mrr=${report.mrr} faithfulness=${report.faithfulness} ` +",
-                  "  `inScopeAnswerRate=${report.inScopeAnswerRate} oosRefusal=${report.outOfScopeRefusalAccuracy} ` +",
-                  "  `rerankFallbacks=${report.rerankFallbacks} durationMs=${report.durationMs}`);"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "url": {
-              "raw": "{{gatewayUrl}}/retrieval-post/eval/run",
-              "host": [
-                "{{gatewayUrl}}"
-              ],
-              "path": [
-                "retrieval-post",
-                "eval",
-                "run"
-              ]
-            },
-            "description": "Story 4 Task 4 — runs every question of classpath:eval/golden-set.json through the /answer pipeline (vector search -> Cohere rerank -> neighbor stitching -> relevance gate -> cited answer) and checks the agreed gates: Recall@5 >= 0.80, MRR >= 0.70, Faithfulness >= 0.90 (LLM judge over non-refused answers), plus exact \"I don’t know.\" for every out-of-scope question.\n\nSlow and paid: ~40 Gemini answers + ~30 judge calls + ~40 Cohere calls, about 1.5-3 minutes. Send {\"questionIds\": [\"kubectl-001\", \"oos-001\"]} to run a subset. With a Cohere trial key (~10 req/min) some questions fall back to vector order (see rerankFallbacks); set APP_EVAL_DELAY_MS=6000 to space the calls, keeping the run under the gateway's 5 min response timeout. A second run while one is in progress returns 409."
-          },
-          "response": []
-        },
-        {
           "name": "E2E — Acronym Query via retrieval-pre (Multi-Query + RRF) -> Cited Answer (200)",
           "event": [
             {
@@ -2052,6 +2193,73 @@
               ]
             },
             "description": "retrieval-pre rejects unknown filter fields with 400 before any LLM or vector call; retrieval-post passes that 400 and its message on instead of falling back to an unfiltered search."
+          },
+          "response": []
+        },
+        {
+          "name": "Evaluation Harness — Golden Set Run, Quality Gates Met (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const report = pm.response.json();",
+                  "pm.test('whole golden set evaluated (>= 35 questions, >= 10 out-of-scope) without errors', () => {",
+                  "  pm.expect(report.totalQuestions).to.be.at.least(35);",
+                  "  pm.expect(report.outOfScopeQuestions).to.be.at.least(10);",
+                  "  pm.expect(report.questions).to.be.an('array').with.lengthOf(report.totalQuestions);",
+                  "  pm.expect(report.errors).to.eql(0);",
+                  "});",
+                  "pm.test('Recall@5 >= 0.80', () => pm.expect(report.recallAt5).to.be.at.least(0.80));",
+                  "pm.test('MRR >= 0.70', () => pm.expect(report.mrr).to.be.at.least(0.70));",
+                  "pm.test('Faithfulness >= 0.90', () => pm.expect(report.faithfulness).to.be.at.least(0.90));",
+                  "pm.test('out-of-scope questions refused with exact \"I don’t know.\"', () => {",
+                  "  pm.expect(report.outOfScopeRefusalAccuracy).to.eql(1);",
+                  "});",
+                  "pm.test('all agreed gates passed', () => {",
+                  "  pm.expect(report.gates.recallAt5.passed).to.eql(true);",
+                  "  pm.expect(report.gates.mrr.passed).to.eql(true);",
+                  "  pm.expect(report.gates.faithfulness.passed).to.eql(true);",
+                  "  pm.expect(report.passed).to.eql(true);",
+                  "});",
+                  "console.log(`Eval: recall@5=${report.recallAt5} mrr=${report.mrr} faithfulness=${report.faithfulness} ` +",
+                  "  `inScopeAnswerRate=${report.inScopeAnswerRate} oosRefusal=${report.outOfScopeRefusalAccuracy} ` +",
+                  "  `rerankFallbacks=${report.rerankFallbacks} durationMs=${report.durationMs}`);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/retrieval-post/eval/run",
+              "host": [
+                "{{gatewayUrl}}"
+              ],
+              "path": [
+                "retrieval-post",
+                "eval",
+                "run"
+              ]
+            },
+            "description": "Story 4 Task 4 — placed last in Folder 3 so its ~90+ Gemini calls do not exhaust the Free Tier RPM quota before the E2E requests run. Runs every question of classpath:eval/golden-set.json through the /answer pipeline (retrieval-pre -> Cohere rerank -> neighbor stitching -> relevance gate -> cited answer) and checks the agreed gates: Recall@5 >= 0.80, MRR >= 0.70, Faithfulness >= 0.90 (LLM judge over non-refused answers), plus exact \"I don’t know.\" for every out-of-scope question.\n\nSlow and paid: ~40 Gemini answers + ~30 judge calls + ~40 Cohere calls, about 1.5-3 minutes. Send {\"questionIds\": [\"kubectl-001\", \"oos-001\"]} to run a subset. With a Cohere trial key (~10 req/min) some questions fall back to vector order (see rerankFallbacks); set APP_EVAL_DELAY_MS=6000 to space the calls, keeping the run under the gateway's 5 min response timeout. A second run while one is in progress returns 409."
           },
           "response": []
         }
