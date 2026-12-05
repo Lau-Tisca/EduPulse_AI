@@ -1,9 +1,39 @@
+# Acronym -> long form, used by AcronymExpander (Story 3 / Task 3).
+# Matching is whole-word and case-insensitive; plurals written as ACRONYM + "s" (e.g. PVCs) also match.
+# Only add acronyms whose long form actually helps retrieval (it appears in the indexed documents
+# or is the usual way to write the term). Avoid keys that are also common lower-case words or
+# shell commands (e.g. "CD" would also match the `cd` command).
 acronyms:
+  # --- Kubernetes ---
   K8s: "Kubernetes"
   CNI: "Container Network Interface"
+  CSI: "Container Storage Interface"
+  COSI: "Container Object Storage Interface"
   RBAC: "Role-Based Access Control"
+  PV: "PersistentVolume"
   PVC: "PersistentVolumeClaim"
   HPA: "HorizontalPodAutoscaler"
   CRD: "CustomResourceDefinition"
   OCI: "Open Container Initiative"
+
+  # --- Security & identity ---
   TLS: "Transport Layer Security"
+  mTLS: "mutual TLS"
+  CA: "Certificate Authority"
+  IAM: "Identity and Access Management"
+  KMS: "Key Management Service"
+  MFA: "Multi-Factor Authentication"
+  SSO: "Single Sign-On"
+  CVE: "Common Vulnerabilities and Exposures"
+  OWASP: "Open Web Application Security Project"
+
+  # --- DevSecOps & supply chain ---
+  CI: "Continuous Integration"
+  SAST: "Static Application Security Testing"
+  DAST: "Dynamic Application Security Testing"
+  SCA: "Software Composition Analysis"
+  SBOM: "Software Bill of Materials"
+
+  # --- Reliability ---
+  RTO: "Recovery Time Objective"
+  RPO: "Recovery Point Objective"

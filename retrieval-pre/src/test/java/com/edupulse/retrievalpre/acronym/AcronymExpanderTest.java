@@ -46,8 +46,44 @@ class AcronymExpanderTest {
 
     @Test
     void acronymsInsideOtherWordsAreNotExpanded() {
-        // "HPAs", "TLSv1", "RBACRule" are not exactly an acronym.
-        assertThat(expander.expand("HPAs TLSv1 RBACRule")).isEqualTo("HPAs TLSv1 RBACRule");
+        // "TLSv1", "RBACRule", "K8sFoo" are not exactly an acronym.
+        assertThat(expander.expand("TLSv1 RBACRule K8sFoo")).isEqualTo("TLSv1 RBACRule K8sFoo");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "list all PVCs           | list all PVCs (PersistentVolumeClaim)",
+            "scan SBOMs for CVEs     | scan SBOMs (Software Bill of Materials) for CVEs (Common Vulnerabilities and Exposures)",
+            "two HPAs                | two HPAs (HorizontalPodAutoscaler)",
+    })
+    void upperCasePluralsAreExpanded(String query, String expected) {
+        assertThat(expander.expand(query)).isEqualTo(expected);
+    }
+
+    @Test
+    void lowerCaseWordsEndingInSAreNotTreatedAsPlurals() {
+        // "cas" is not "CA" + s, "pvs" is not written in capitals; "PVCS" is not a plural form.
+        assertThat(expander.expand("cas pvs PVCS")).isEqualTo("cas pvs PVCS");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "enable MFA for IAM users        | enable MFA (Multi-Factor Authentication) for IAM (Identity and Access Management) users",
+            "rotate KMS keys                 | rotate KMS (Key Management Service) keys",
+            "SAST vs DAST in CI              | SAST (Static Application Security Testing) vs DAST (Dynamic Application Security Testing) in CI (Continuous Integration)",
+            "mTLS between pods               | mTLS (mutual TLS) between pods",
+            "CSI driver for a PV             | CSI (Container Storage Interface) driver for a PV (PersistentVolume)",
+            "RTO and RPO targets             | RTO (Recovery Time Objective) and RPO (Recovery Point Objective) targets",
+    })
+    void expandsCorpusAcronymsAddedInWeek3(String query, String expected) {
+        assertThat(expander.expand(query)).isEqualTo(expected);
+    }
+
+    @Test
+    void cdIsDeliberatelyNotInTheDictionary() {
+        // "CD" would also match the shell command `cd`.
+        assertThat(expander.dictionary()).doesNotContainKey("cd");
+        assertThat(expander.expand("cd /tmp and run kubectl")).isEqualTo("cd /tmp and run kubectl");
     }
 
     @Test

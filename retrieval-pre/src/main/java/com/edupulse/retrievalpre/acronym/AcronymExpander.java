@@ -69,8 +69,8 @@ public class AcronymExpander {
         int last = 0;
         while (matcher.find()) {
             String word = matcher.group();
-            String key = word.toLowerCase(Locale.ROOT);
-            String longForm = dictionary.get(key);
+            String key = keyOf(word);
+            String longForm = key == null ? null : dictionary.get(key);
 
             result.append(query, last, matcher.end());
             last = matcher.end();
@@ -89,6 +89,27 @@ public class AcronymExpander {
             log.info("Acronyms expanded: {} -> query='{}'", alreadyExpanded, forLog(expanded));
         }
         return expanded;
+    }
+
+    /**
+     * The dictionary key for a word, or null if it is not an acronym we know.
+     * Exact match first (any case: "k8s", "K8s"). Then the plural "PVCs" -> "PVC", but only
+     * when the acronym part is written in capitals and only a lower-case "s" is added,
+     * so ordinary words ending in "s" (e.g. "cas", "pods") are never treated as plurals.
+     */
+    private String keyOf(String word) {
+        String key = word.toLowerCase(Locale.ROOT);
+        if (dictionary.containsKey(key)) {
+            return key;
+        }
+        if (word.length() > 2 && word.endsWith("s")) {
+            String base = word.substring(0, word.length() - 1);
+            if (base.equals(base.toUpperCase(Locale.ROOT))) {
+                String baseKey = base.toLowerCase(Locale.ROOT);
+                return dictionary.containsKey(baseKey) ? baseKey : null;
+            }
+        }
+        return null;
     }
 
     public Map<String, String> dictionary() {
