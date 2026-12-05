@@ -113,6 +113,8 @@ POST /retrieval-pre/query/expand
 ```
 
 - **Acronyms (Task 3, `AcronymExpander`):** whole-word, case-insensitive match against `acronyms.yml`. The acronym is kept and the long form added in parentheses (`K8s (Kubernetes)`), so both spellings can match. Unknown words are never changed. Each acronym is expanded once, and not at all if its long form is already in the query, so the expansion is idempotent. A missing or malformed dictionary file fails at startup.
+  - Plurals: `PVCs`, `SBOMs`, `CVEs` match `PVC`, `SBOM`, `CVE`, but only when the acronym is written in capitals followed by a lower-case `s`, so ordinary words (`cas`, `pods`) are never treated as plurals.
+  - Dictionary (26 entries, Week 3): Kubernetes (`K8s`, `CNI`, `CSI`, `COSI`, `RBAC`, `PV`, `PVC`, `HPA`, `CRD`, `OCI`), security (`TLS`, `mTLS`, `CA`, `IAM`, `KMS`, `MFA`, `SSO`, `CVE`, `OWASP`), DevSecOps (`CI`, `SAST`, `DAST`, `SCA`, `SBOM`), reliability (`RTO`, `RPO`). The Week 3 additions were chosen from the indexed PDFs: only acronyms whose long form also appears in the corpus. `AWS`, `VPC`, `CNCF` and `NIST` have no long form there, and `CD` would match the `cd` command, so they are left out.
 - **Variants (Task 4, `MultiQueryExpander`):** `gemini-3.5-flash-lite` is asked for `APP_MULTI_QUERY_VARIANTS` rephrasings of the expanded query. The answer is cleaned: numbering, quotes, blanks, duplicates and copies of the query are removed. On timeout (`APP_MULTI_QUERY_TIMEOUT_MS`), LLM error or no usable variant → `multiQueryFallback=true`, `variants=[expandedQuery]`, and retrieval continues with the single query.
 - **RRF (`MultiQueryRetriever` + `RrfFusion`):** the expanded query and each distinct variant are searched in parallel (`APP_RETRIEVAL_TOP_K_PER_QUERY` hits each, same typed filter expression). Then `score(d) = Σ 1 / (k + rank)`, with `k = APP_RRF_K`. The top `APP_RERANK_TOP_N` results are returned (the input size for the `retrieval-post` reranker). Ties keep first-seen order. One failing search is skipped; if all fail → `503`.
 - Errors: blank / `> 1000`-char `query` or missing body → `400`; invalid `filters` → `400` (with `validFields`, `validOperators`) before any LLM or vector call; pgvector unavailable → `503`.
@@ -124,5 +126,5 @@ Postman:
 ---
 
 ## Definition of Done
-- Success + failure/edge tests for all 4 tasks (`mvn test -pl retrieval-pre`).
+- Success + failure/edge tests for all 4 tasks (`mvn test -pl retrieval-pre`). `JsonTestReportListener` (JUnit Platform listener registered via `META-INF/services`) exports every result to `retrieval-pre/target/test-reports/retrieval-pre-tests.json`.
 - Exposed actuator health endpoint at `/actuator/health`.

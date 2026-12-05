@@ -57,7 +57,10 @@
 2. **ReDoS-safe normalization (`GET /retrieval-pre/query/normalize`):**
    - `"Hi, can you please tell me how HPA works?"` → `"how HPA works"`.
 3. **External acronyms + Multi-Query + RRF (`POST /retrieval-pre/query/expand`):**
-   - Expands `K8s`, `HPA`, `RBAC` from `classpath:acronyms.yml`, generates 3 Gemini variants (`1500ms` timeout with fallback), and fuses pgvector results with RRF (`k=60`, top 20).
+   - Expands `K8s`, `HPA`, `RBAC` from `classpath:acronyms.yml` (26 acronyms, including plurals such as `PVCs`), generates 3 Gemini variants (`1500ms` timeout with fallback), and fuses pgvector results with RRF (`k=60`, top 20).
+   - Body: `{"query": "Hi, can you please explain how K8s HPA and RBAC work?"}`. Show `expandedQuery`, `variants`, `retrievalQueries` (4 queries), and `results[].matchedQueries` (chunks found by several queries rank first).
+   - With `"filters": {"doc_id": "kubectl-quick-reference"}`: only that document is returned, and `isLatestDefaultApplied: true` shows the automatic `is_latest == true`.
+   - **Warm up before the demo:** send `/query/expand` once or twice. Gemini usually answers in 0.5–0.7 s, but the first call after startup (and occasionally a later one) exceeds 1500 ms. Then `multiQueryFallback: true` and only 1 query is searched. This is the designed fallback, so if it happens live, point it out rather than retrying.
 
 ### Part D — Story 4 (`retrieval-post`) & Full E2E RAG Pipeline (Antonio, ~3 min)
 1. **Full E2E query (`POST /retrieval-post/answer`):**
@@ -82,6 +85,7 @@ Generated JSON test reports (`JsonTestReportListener`):
 - `api-gateway/target/test-reports/api-gateway-tests.json`
 - `ingest-static/target/test-reports/ingest-static-tests.json`
 - `ingest-dynamic/target/test-reports/ingest-dynamic-tests.json`
+- `retrieval-pre/target/test-reports/retrieval-pre-tests.json`
 - `retrieval-post/target/test-reports/retrieval-post-tests.json`
 
 ### Headless Newman Run (Unified E2E Postman Collection)

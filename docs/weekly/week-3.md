@@ -32,8 +32,25 @@
 
 ## Alex — Branch: `feat/retrieval-pre`
 - **Done:**
+  - **Week 2 PR (#9) merged:** Story 3 is complete in `main` (Tasks 1–4: safe filters, ReDoS-safe normalization, acronym expansion, multi-query + RRF via `POST /query/expand`). Issue #4 is closed, and issue #7 (Folder 2) is closed together with Antonio's Folder 3. Copilot review fixes are included: `source` keeps commas (always `EQ`), and the query is trimmed before normalization.
+  - **Exported JSON test reports (professor's Week 1 feedback):** added `JsonTestReportListener` to `retrieval-pre`, the last module without it. `mvn test -pl retrieval-pre` writes `retrieval-pre/target/test-reports/retrieval-pre-tests.json`, now also listed in `docs/demo-runbook.md`.
+  - **Edge cases — missing acronyms:**
+    - `acronyms.yml` grew from 8 to 26 entries, chosen from the 4 indexed PDFs (only acronyms whose long form also appears in the corpus): `CSI`, `COSI`, `PV`, `mTLS`, `CA`, `IAM`, `KMS`, `MFA`, `SSO`, `CVE`, `OWASP`, `CI`, `SAST`, `DAST`, `SCA`, `SBOM`, `RTO`, `RPO`.
+    - Left out on purpose: `AWS`, `VPC`, `CNCF`, `NIST` (their long form appears 0 times in the corpus) and `CD` (it would also match the `cd` command).
+    - Plurals: `PVCs`, `SBOMs`, `CVEs` now expand. This only applies when the acronym is in capitals followed by a lower-case `s`, so `cas` and `pods` are untouched.
+    - Golden-set check: 2 in-scope questions get a new expansion (`security-007` with `CI`, `aws-003` with `KMS`). Both still retrieve their relevant page at rank 1, so retrieval-post's calibration is unaffected.
+  - **Edge cases — multi-query:** measured live, Gemini returns 3 variants in 0.5–0.7 s. The first call after startup, and about 1 call in 5 afterwards, exceeds the agreed 1500 ms. The fallback then searches the single expanded query and the request still succeeds. The demo runbook now includes a warm-up step.
+  - **E2E through the secured `api-gateway` (Docker, 7/7 healthy, `X-API-Key`):**
+    - No key or a wrong key → `401`; `/actuator/health` stays public.
+    - All 11 Folder 2 requests return the expected status (`/filters/validate`, `/query/normalize`, `/query/expand`).
+    - Acronym query → 4 fused queries, 20 RRF candidates.
+    - `doc_id` filter → only `kubectl-quick-reference` chunks, all `is_latest=true`.
+  - **Demo prep (Part C):** rehearsed live through the gateway and extended Part C of `docs/demo-runbook.md` (what to show in the `/query/expand` response, `doc_id` filter, warm-up, fallback explanation).
+  - **Tests:** `mvn test -pl retrieval-pre` → `131/131` passing (new acronym, plural and `cd` tests), JSON report exported.
 - **In Progress:**
+  - PR `feat/retrieval-pre` → `main` with the Week 3 changes, waiting for Laurențiu's review.
 - **Blockers:**
+  - None.
 
 ---
 
