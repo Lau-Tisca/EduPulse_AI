@@ -8,11 +8,11 @@
 
 ## 1. Pre-Demo Checklist (5 Minutes Before Demo)
 
-1. Verify `.env` exists (never committed to Git) and sets all 4 mandatory secrets + optional Cohere key:
-   - `POSTGRES_PASSWORD`
-   - `LLM_API_KEY`
-   - `VENDOR_WEBHOOK_SECRET`
-   - `GATEWAY_API_KEY`
+1. Verify `.env` exists (never committed to Git) and replaces all template placeholders with real values for the 4 mandatory secrets + optional Cohere key:
+   - `POSTGRES_PASSWORD` *(replace `changeme`)*
+   - `LLM_API_KEY` *(replace `your_gemini_key`)*
+   - `VENDOR_WEBHOOK_SECRET` *(replace `your_hmac_secret`)*
+   - `GATEWAY_API_KEY` *(min 16 chars, non-placeholder; generate with `openssl rand -hex 32`)*
    - `COHERE_API_KEY` *(optional; if empty, reranker logs warning and falls back to vector order)*
    - *(Tip for paced full eval with Cohere trial key)* `APP_EVAL_DELAY_MS=6000`
 2. Build & start the 7-container stack:
@@ -36,15 +36,17 @@
    - Unknown Eureka service prefix `GET /eureka-server/actuator/health` → `404 Not Found` (`discovery.locator.enabled=false`).
 
 ### Part B — Story 1 (`ingest-static`) & Story 2 (`ingest-dynamic`) (Laurențiu, ~3 min)
+*(All protected gateway calls in Parts B–D send `X-API-Key: <GATEWAY_API_KEY>`, configured at collection level in Postman.)*
 1. **Static PDF ingestion & SHA-256 idempotency:**
-   - `POST /ingest-static/ingest/static` with `{}` → indexes the 4 Cloud/K8s PDFs (`385` chunks, `512/64` token chunking, 7 metadata keys).
-   - Re-run immediately → `SKIPPED` for all 4 PDFs (zero duplicate vectors).
+   - `POST /ingest-static/ingest/static` with `{"filePath": "kubectl-quick-reference.pdf", "docId": "kubectl-quick-reference"}` or `{}` → returns `INGESTED` (`385` total chunks across the 4 Cloud/K8s PDFs, `512/64` token chunking, 7 metadata keys) on a fresh empty store before `ingest-dynamic`'s 30s watcher (`15s` initial delay) scans `/app/resources`, or `SKIPPED` if the watcher already indexed them during startup warm-up.
+   - Re-run immediately → `SKIPPED` (`totalChunksCreated: 0`, zero duplicate vectors).
+   - Negative check: `{"filePath": "non-existent-document.pdf"}` → `404 Not Found`.
 2. **Dynamic web/GitHub ingestion & `is_latest` versioning:**
-   - `POST /ingest-dynamic/ingest/dynamic/url` for `https://kubernetes.io/docs/reference/access-authn-authz/rbac/` → Jsoup boilerplate stripping + versioned indexing.
+   - `POST /ingest-dynamic/ingest/dynamic/url` with `{"url": "https://kubernetes.io/docs/reference/access-authn-authz/rbac/", "docId": "k8s-rbac-official"}` → Jsoup boilerplate stripping + versioned indexing.
    - `GET /ingest-dynamic/ingest/dynamic/versions/k8s-rbac-official` → shows version history & `is_latest=true`.
 3. **SSRF guardrails:**
    - `http://169.254.169.254/latest/meta-data/` → `403 Forbidden` (non-HTTPS / cloud metadata IP blocked).
-   - `https://example.com` → `403 Forbidden` (domain allowlist enforced).
+   - `https://example.com/kubernetes/security` → `403 Forbidden` (`APP_INGEST_ALLOWED_DOMAINS` enforced).
 4. **HMAC-verified webhook (public bypass at gateway, verified in `ingest-dynamic`):**
    - Invalid `X-Hub-Signature-256` (no `X-API-Key`) → `401 Unauthorized`.
    - Valid `X-Hub-Signature-256` (no `X-API-Key`) → `202 Accepted` + async PostgreSQL retry queue job ID.
@@ -52,22 +54,22 @@
 ### Part C — Story 3 (`retrieval-pre`) (Alex, ~2 min)
 1. **Safe metadata filtering (`GET /retrieval-pre/filters/validate`):**
    - Empty filter → defaults to `is_latest=true`.
-   - `doc_id=kubectl-quick-reference&page=3,4&logic=OR` → typed `ValidatedFilter`.
+   - `source=kubectl-quick-reference.pdf&page=3,4&logic=OR` (or `doc_id=kubectl-quick-reference&page=3,4&logic=OR`) → typed `ValidatedFilter`.
    - `password=x` or `logic=XOR` → `400 Bad Request` listing allowlisted fields & operators.
 2. **ReDoS-safe normalization (`GET /retrieval-pre/query/normalize`):**
-   - `"Hi, can you please tell me how HPA works?"` → `"how HPA works"`.
+   - `?q=Hi, can you please tell me how HPA works?` → `"how HPA works"`.
 3. **External acronyms + Multi-Query + RRF (`POST /retrieval-pre/query/expand`):**
    - Expands `K8s`, `HPA`, `RBAC` from `classpath:acronyms.yml` (26 acronyms, including plurals such as `PVCs`), generates 3 Gemini variants (`1500ms` timeout with fallback), and fuses pgvector results with RRF (`k=60`, top 20).
-   - Body: `{"query": "Hi, can you please explain how K8s HPA and RBAC work?"}`. Show `expandedQuery`, `variants`, `retrievalQueries` (4 queries), and `results[].matchedQueries` (chunks found by several queries rank first).
-   - With `"filters": {"doc_id": "kubectl-quick-reference"}`: only that document is returned, and `isLatestDefaultApplied: true` shows the automatic `is_latest == true`.
+   - Body: `{"query": "Hi, can you please explain how K8s HPA and RBAC work?", "filters": {"is_latest": "true"}}` (or without `filters`). Show `expandedQuery`, `variants`, `retrievalQueries` (4 queries), and `results[].matchedQueries` (chunks found by several queries rank first).
+   - With `{"query": "How do I list pods with kubectl?", "filters": {"doc_id": "kubectl-quick-reference"}}`: only that document is returned, and `isLatestDefaultApplied: true` shows the automatic `is_latest == true`.
    - **Warm up before the demo:** send `/query/expand` once or twice. Gemini usually answers in 0.5–0.7 s, but the first call after startup (and occasionally a later one) exceeds 1500 ms. Then `multiQueryFallback: true` and only 1 query is searched. This is the designed fallback, so if it happens live, point it out rather than retrying.
 
 ### Part D — Story 4 (`retrieval-post`) & Full E2E RAG Pipeline (Antonio, ~3 min)
 1. **Full E2E query (`POST /retrieval-post/answer`):**
    - `"Hi, can you please tell me how to roll back a K8s deployment with kubectl?"`
    - Show response: `retrieval.source = "RETRIEVAL_PRE"`, `expandedQuery` containing `Kubernetes`, Cohere `rerank-v3.5` top `20 → 5`, neighbor stitching within `2500` tokens, and grounded answer with inline `[1]` citations resolved to `docId`, `source`, `page`, `chunkIndex`.
-2. **Filtered E2E query (`filters: {"doc_id": "cncf-storage-landscape-whitepaper"}`):**
-   - Citations strictly constrained to the requested document; unknown filter field returns `400`.
+2. **Filtered E2E query (`POST /retrieval-post/answer` with `{"query": "Which consensus algorithm forms the basis of etcd?", "filters": {"doc_id": "cncf-storage-landscape-whitepaper"}}`):**
+   - Citations strictly constrained to the requested document; unknown filter field (`{"query": "What is a Pod?", "filters": {"password": "x"}}`) returns `400 Bad Request`.
 3. **Out-of-scope guardrail:**
    - `"What is the recipe for chocolate chip cookies?"` and near-domain `"How much does an Amazon EC2 t3.micro instance cost per hour?"` → exact `"I don’t know."` (`refusalReason: "BELOW_THRESHOLD"`, `llmCalled: false`).
 4. **Evaluation Harness (`POST /retrieval-post/eval/run`):**

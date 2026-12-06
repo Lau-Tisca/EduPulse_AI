@@ -19,6 +19,8 @@
 | Similarity Threshold (best vector score, used when Cohere fell back) | `0.65` | `APP_SIMILARITY_THRESHOLD` |
 | Rerank Score Threshold (best Cohere relevance score) | `0.30` | `APP_RERANK_SCORE_THRESHOLD` |
 | Answer model / temperature | `gemini-3.5-flash-lite` / `0.1` | `LLM_CHAT_MODEL` / `LLM_ANSWER_TEMPERATURE` |
+| Google AI Studio API Key | *(required in Compose)* | `LLM_API_KEY` |
+| Embedding Model / Dimensions *(direct vector fallback)* | `gemini-embedding-001` / `1536` | `LLM_EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` |
 | Golden Evaluation Set | `classpath:eval/golden-set.json` | `APP_EVAL_GOLDEN_SET_RESOURCE` |
 | Pause between golden questions (ms, `0..60000`) | `0` | `APP_EVAL_DELAY_MS` |
 | Candidates from retrieval-pre (`false` = direct vector search) | `true` | `APP_RETRIEVAL_PRE_ENABLED` |
@@ -248,7 +250,7 @@ curl -X POST http://localhost:8080/retrieval-post/eval/run -H "X-API-Key: $GATEW
   "goldenSet": "classpath:eval/golden-set.json", "goldenSetVersion": 1,
   "startedAt": "2026-11-30T16:41:56Z", "durationMs": 169277,
   "totalQuestions": 38, "inScopeQuestions": 28, "outOfScopeQuestions": 10,
-  "errors": 0, "rerankFallbacks": 8,
+  "errors": 0, "rerankFallbacks": 8, "vectorSearchCandidates": 0,
   "recallAt5": 1.0, "hitRateAt5": 1.0, "mrr": 0.9018,
   "faithfulness": 1.0, "judgedAnswers": 28, "judgeErrors": 0,
   "inScopeAnswerRate": 1.0, "outOfScopeRefusalAccuracy": 1.0, "topicCoverage": 0.7887,
@@ -387,10 +389,11 @@ Other modules can reuse it by copying `src/test/java/.../testreport/JsonTestRepo
 
 ```bash
 npx newman run retrieval-post/postman/retrieval-post.postman_collection.json \
+  --env-var "gatewayApiKey=$GATEWAY_API_KEY" \
   -r cli,json --reporter-json-export retrieval-post/postman/reports/newman-report.json
 ```
 
-The unified collection `postman/edupulse-rag.postman_collection.json` (Folder 3) also covers the evaluation harness: an unknown `questionIds` entry (`400`) and the full golden-set run asserting `Recall@5 >= 0.80`, `MRR >= 0.70`, `Faithfulness >= 0.90`, `errors == 0` and exact refusals for every out-of-scope question. The full run takes minutes, so give Newman a long request timeout (e.g. `--timeout-request 300000`).
+The unified collection `postman/edupulse-rag.postman_collection.json` (Folder 3) also covers the evaluation harness: an unknown `questionIds` entry (`400`) and the full golden-set run asserting `Recall@5 >= 0.80`, `MRR >= 0.70`, `Faithfulness >= 0.90`, `errors == 0` and exact refusals for every out-of-scope question. The full run takes minutes (about `346 s` when paced with `APP_EVAL_DELAY_MS=6000`), so give Newman a request timeout matching `APP_GATEWAY_RESPONSE_TIMEOUT=10m` (e.g. `--timeout-request 600000`).
 
 ---
 

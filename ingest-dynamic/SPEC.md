@@ -1,16 +1,23 @@
 # `ingest-dynamic` — Technical Specification (Story 2)
 
-- **Owner:** Laurențiu (PM & Architect) — **Branch:** `feat/ingest-dynamic`
+- **Owner:** Laurențiu (PM & Architect) — **Branch:** `feat/ingest-static-and-dynamic`
 - **Epic 1 Scope:** **Story 2 — Tasks 1, 2, 3** (per `epic1_team_plan.md` & `plan.md` Phase 5)
 - **Service Name:** `ingest-dynamic` (`server.port: ${SERVER_PORT:8082}`)
 - **Schema Role:** `spring.ai.vectorstore.pgvector.initialize-schema=false` (waits for `ingest-static` healthy). Creates only its own operational state tables (`dynamic_ingest_state`, `webhook_retry_queue`) idempotently.
 - **Volume Mount:** `./resources:/app/resources:ro`
+- **Gateway Auth:** Through `api-gateway` (`:8080`), `POST /ingest-dynamic/ingest/dynamic/url` and `GET /ingest-dynamic/ingest/dynamic/versions/{docId}` require `X-API-Key: <GATEWAY_API_KEY>`. `GET /ingest-dynamic/actuator/health` and `POST /ingest-dynamic/ingest/dynamic/webhook` bypass `X-API-Key` (the webhook authenticates downstream via `X-Hub-Signature-256` HMAC-SHA256).
 
 ---
 
 ## Numeric & Security Targets
 | Parameter | Default | Env Variable |
 |---|---|---|
+| Server Port | `8082` | `SERVER_PORT` |
+| PostgreSQL JDBC URL | `jdbc:postgresql://localhost:5432/edupulse` *(Compose: `pgvector:5432`)* | `SPRING_DATASOURCE_URL` |
+| PostgreSQL Credentials | `postgres` / *(required in Compose)* | `POSTGRES_USER` / `POSTGRES_PASSWORD` |
+| Eureka Registry URI | `http://localhost:8761/eureka/` *(Compose: `eureka-server:8761`)* | `EUREKA_URI` |
+| Google AI Studio API Key | *(required in Compose)* | `LLM_API_KEY` |
+| Chat / Embedding Models | `gemini-3.5-flash-lite` / `gemini-embedding-001` | `LLM_CHAT_MODEL` / `LLM_EMBEDDING_MODEL` |
 | Embedding Dimensions | `1536` | `EMBEDDING_DIMENSIONS` |
 | Chunk Size / Overlap | `512` / `64` | `APP_CHUNK_SIZE` / `APP_CHUNK_OVERLAP` |
 | File Watcher Interval | `30` sec | `APP_WATCHER_INTERVAL_SEC` |
@@ -19,7 +26,7 @@
 | Remote Fetch Timeout | `10000` ms | `APP_INGEST_TIMEOUT_MS` |
 | Block Private Networks | `true` | `APP_INGEST_BLOCK_PRIVATE_NETWORKS` |
 | Allowed Domains | `kubernetes.io,github.com,raw.githubusercontent.com,cncf.io` | `APP_INGEST_ALLOWED_DOMAINS` |
-| Webhook HMAC Secret | *(required)* | `VENDOR_WEBHOOK_SECRET` |
+| Webhook HMAC Secret | *(required in Compose)* | `VENDOR_WEBHOOK_SECRET` |
 
 ---
 
@@ -71,16 +78,18 @@ Every chunk indexed into `vector_store` carries all 7 metadata keys aligned with
 ### 1. Ingest a Remote Web Page, GitHub Doc, or PDF
 ```bash
 curl -X POST http://localhost:8080/ingest-dynamic/ingest/dynamic/url \
+  -H "X-API-Key: $GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"url":"https://kubernetes.io/docs/reference/access-authn-authz/rbac/","docId":"k8s-rbac-official"}'
 ```
 
 ### 2. Inspect Version History of a Document
 ```bash
-curl http://localhost:8080/ingest-dynamic/ingest/dynamic/versions/k8s-rbac-official
+curl -H "X-API-Key: $GATEWAY_API_KEY" \
+  http://localhost:8080/ingest-dynamic/ingest/dynamic/versions/k8s-rbac-official
 ```
 
-### 3. Trigger HMAC-Signed Webhook
+### 3. Trigger HMAC-Signed Webhook (Public at Gateway — `X-Hub-Signature-256`, No `X-API-Key`)
 ```bash
 BODY='{"url":"https://github.com/kubernetes/website/blob/main/content/en/docs/concepts/overview/_index.md","docId":"k8s-overview"}'
 SIG="sha256=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$VENDOR_WEBHOOK_SECRET" -hex | awk '{print $2}')"
@@ -94,6 +103,6 @@ curl -X POST http://localhost:8080/ingest-dynamic/ingest/dynamic/webhook \
 ---
 
 ## Definition of Done
-- Success + failure/SSRF/HMAC/versioning/watcher/retry automated tests (`mvn test -pl ingest-dynamic`).
+- Success + failure/SSRF/HMAC/versioning/watcher/retry automated tests (`mvn test -pl ingest-dynamic`), exporting JSON test reports via `JsonTestReportListener` to `ingest-dynamic/target/test-reports/ingest-dynamic-tests.json`.
 - Structured `SLF4J` logging for SSRF blocks, HMAC failures, version increments, watcher events, and retries.
 - Exposed actuator health endpoint at `/actuator/health`.

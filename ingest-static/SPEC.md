@@ -5,14 +5,20 @@
 - **Service Name:** `ingest-static` (`server.port: ${SERVER_PORT:8081}`)
 - **Schema Role:** **Sole owner** of `pgvector` schema initialization (`spring.ai.vectorstore.pgvector.initialize-schema=true`). All other RAG services MUST set `initialize-schema=false`.
 - **Volume Mount:** `./resources:/app/resources:ro`
+- **Gateway Auth:** Every request through `api-gateway` (`:8080`) requires `X-API-Key: <GATEWAY_API_KEY>` (from `.env`); only `GET /ingest-static/actuator/health` is public. The gateway strips `X-API-Key` before forwarding downstream.
 
 ---
 
 ## Numeric & Infrastructure Targets
 | Parameter | Default | Env Variable |
 |---|---|---|
+| Server Port | `8081` | `SERVER_PORT` |
+| PostgreSQL JDBC URL | `jdbc:postgresql://localhost:5432/edupulse` *(Compose: `pgvector:5432`)* | `SPRING_DATASOURCE_URL` |
+| PostgreSQL Credentials | `postgres` / *(required in Compose)* | `POSTGRES_USER` / `POSTGRES_PASSWORD` |
+| Eureka Registry URI | `http://localhost:8761/eureka/` *(Compose: `eureka-server:8761`)* | `EUREKA_URI` |
+| Google AI Studio API Key | *(required in Compose)* | `LLM_API_KEY` |
+| Chat / Embedding Models | `gemini-3.5-flash-lite` / `gemini-embedding-001` | `LLM_CHAT_MODEL` / `LLM_EMBEDDING_MODEL` |
 | Embedding Dimensions | `1536` | `EMBEDDING_DIMENSIONS` |
-| Embedding Model | `gemini-embedding-001` | `LLM_EMBEDDING_MODEL` |
 | Chunk Size (tokens) | `512` | `APP_CHUNK_SIZE` |
 | Chunk Overlap (tokens) | `64` | `APP_CHUNK_OVERLAP` |
 | Static Resources Dir | `/app/resources` | `APP_STATIC_RESOURCES_DIR` |
@@ -41,6 +47,7 @@
 ### 1. Ingest all PDFs from `./resources` (`/app/resources`)
 ```bash
 curl -X POST http://localhost:8080/ingest-static/ingest/static \
+  -H "X-API-Key: $GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
@@ -48,20 +55,22 @@ curl -X POST http://localhost:8080/ingest-static/ingest/static \
 ### 2. Ingest a specific PDF from `./resources`
 ```bash
 curl -X POST http://localhost:8080/ingest-static/ingest/static \
+  -H "X-API-Key: $GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"filePath":"kubernetes-architecture.pdf","docId":"k8s-arch"}'
+  -d '{"filePath":"kubectl-quick-reference.pdf","docId":"kubectl-quick-reference"}'
 ```
 
 ### 3. Upload a PDF directly (`multipart/form-data`)
 ```bash
 curl -X POST http://localhost:8080/ingest-static/ingest/static/upload \
-  -F "file=@./resources/kubernetes-architecture.pdf" \
-  -F "docId=k8s-arch"
+  -H "X-API-Key: $GATEWAY_API_KEY" \
+  -F "file=@./resources/kubectl-quick-reference.pdf" \
+  -F "docId=kubectl-quick-reference"
 ```
 
 ---
 
 ## Definition of Done
-- Success + failure/edge unit & integration tests for every task (`mvn test -pl ingest-static`).
+- Success + failure/edge unit & integration tests for every task (`mvn test -pl ingest-static`), exporting JSON test reports via `JsonTestReportListener` to `ingest-static/target/test-reports/ingest-static-tests.json`.
 - Structured `SLF4J` logging for ingestion lifecycle, checksum skips, rollbacks, and deletions.
 - Exposed actuator health endpoint at `/actuator/health`.

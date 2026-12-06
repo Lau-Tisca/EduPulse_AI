@@ -25,23 +25,23 @@ An enterprise-grade, multi-microservice Retrieval-Augmented Generation (RAG) sys
          └───────────────────────┴───────────────────────┴──────────────────────┘
                                              │
                                              ▼
-                               ┌──────────────────────────┐
-                               │   pgvector (PostgreSQL)  │
-                               │   127.0.0.1:5432 (HNSW)  │
-                               └──────────────────────────┘
+                       ┌──────────────────────────┐
+                       │   pgvector (PostgreSQL)  │
+                       │   127.0.0.1:5433 (HNSW)  │
+                       └──────────────────────────┘
 ```
 
 ### Key Design Rules
 - **Single Schema Owner:** Only `ingest-static` sets `spring.ai.vectorstore.pgvector.initialize-schema=true`. All other RAG services set `false` and start after `ingest-static` is healthy.
 - **Vector Dimensions:** Standardized to `1536` (`EMBEDDING_DIMENSIONS=1536`) to stay within `pgvector`'s 2,000-dimension HNSW index limit.
 - **Cost-Optimized AI Stack:** Google AI Studio `gemini-embedding-001` (`1536` dims) + `gemini-3.5-flash-lite` + Cohere `rerank-v3.5` (with automatic fallback to vector order if `COHERE_API_KEY` is absent or unavailable).
-- **Network Isolation:** Only `api-gateway` (`8080`) is publicly bound; `eureka-server` (`127.0.0.1:8761`) and `pgvector` (`127.0.0.1:5432`) bind to localhost only; the 4 RAG services expose no host ports.
+- **Network Isolation:** Only `api-gateway` (`8080`) is publicly bound; `eureka-server` (`127.0.0.1:8761`) and `pgvector` (`127.0.0.1:5433` → `:5432` via `POSTGRES_HOST_PORT`) bind to localhost only; the 4 RAG services expose no host ports.
 
 ---
 
 ## Quickstart
 
-1. **Create `.env` from the template** and set mandatory secrets (`POSTGRES_PASSWORD`, `LLM_API_KEY`, `VENDOR_WEBHOOK_SECRET`, `GATEWAY_API_KEY`):
+1. **Create `.env` from the template** and replace placeholder secrets (`POSTGRES_PASSWORD`, `LLM_API_KEY`, `VENDOR_WEBHOOK_SECRET`), set `GATEWAY_API_KEY` (min 16 chars, non-placeholder — e.g. `openssl rand -hex 32`), and optionally set `COHERE_API_KEY`:
    ```bash
    cp .env.example .env
    ```
@@ -50,7 +50,7 @@ An enterprise-grade, multi-microservice Retrieval-Augmented Generation (RAG) sys
    docker compose up --build -d
    ```
 3. **Verify health via API Gateway / Eureka:**
-   - Gateway Health (public): `http://localhost:8080/actuator/health`
+   - Gateway & Downstream Health (public): `http://localhost:8080/actuator/health` and `http://localhost:8080/<service>/actuator/health`
    - Protected API calls require `X-API-Key: <GATEWAY_API_KEY>` (except public `/actuator/health` endpoints and `POST /ingest-dynamic/ingest/dynamic/webhook`, which authenticates via `X-Hub-Signature-256` HMAC).
    - Eureka Dashboard (localhost only): `http://127.0.0.1:8761`
    - Final Demo Runbook: [docs/demo-runbook.md](docs/demo-runbook.md)

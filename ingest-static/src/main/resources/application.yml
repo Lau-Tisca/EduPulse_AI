@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: ingest-static
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/edupulse}
     username: ${POSTGRES_USER:postgres}

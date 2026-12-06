@@ -47,7 +47,7 @@ Implemented as Spring WebFlux `WebFilter`s (not merely `GlobalFilter`s) so secur
 | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | `GET` | Public (`noauth`) | Docker healthchecks & probes |
 | `/{service}/actuator/health` (`ingest-static`, `ingest-dynamic`, `retrieval-pre`, `retrieval-post`) | `GET` | Public (`noauth`) | Health monitoring via gateway |
 | `/ingest-dynamic/ingest/dynamic/webhook` | `POST` | Public (`noauth`) | Authenticated downstream via `X-Hub-Signature-256` HMAC-SHA256 |
-| `/actuator/info` & all other routes (`/ingest-static/**`, `/ingest-dynamic/ingest/dynamic/url`, `/ingest-dynamic/ingest/dynamic/versions/**`, `/retrieval-pre/**`, `/retrieval-post/**`) | Any | **Required (`X-API-Key`)** | Edge protection |
+| `/actuator/info` & all other routes (`/ingest-static/ingest/static`, `/ingest-static/ingest/static/upload`, `/ingest-dynamic/ingest/dynamic/url`, `/ingest-dynamic/ingest/dynamic/versions/**`, `/retrieval-pre/**`, `/retrieval-post/**`) | Any | **Required (`X-API-Key`)** | Edge protection |
 
 ### Hardening Controls
 1. **Constant-Time Key Verification:** Compares SHA-256 digests of the configured and provided keys using `MessageDigest.isEqual(...)` so neither key bytes nor key length leak via timing side-channels.
@@ -91,5 +91,5 @@ curl -X POST http://localhost:8080/ingest-dynamic/ingest/dynamic/webhook \
 
 ## Testing & Exported Reports
 - Run module tests: `mvn test -pl api-gateway`
-- Covers `PublicRouteMatcherTest`, `ApiKeyAuthWebFilterTest`, `CorrelationAndAuditWebFilterTest`, `GatewaySecurityIntegrationTest` (full Netty WebFlux + stub upstream integration), and `ApiGatewayApplicationTests`.
+- Covers `GatewaySecurityPropertiesTest`, `PublicRouteMatcherTest`, `ApiKeyAuthWebFilterTest`, `CorrelationAndAuditWebFilterTest`, `GatewaySecurityIntegrationTest` (full Netty WebFlux + stub upstream integration), and `ApiGatewayApplicationTests`.
 - Exports JSON report via `JsonTestReportListener` to `api-gateway/target/test-reports/api-gateway-tests.json`.

@@ -4,12 +4,19 @@
 - **Epic 1 Scope:** **Story 3 Complete (Tasks 1, 2, 3, 4)** (per `epic1_team_plan.md`)
 - **Service Name:** `retrieval-pre` (`server.port: ${SERVER_PORT:8083}`)
 - **Schema Role:** `spring.ai.vectorstore.pgvector.initialize-schema=false` (waits for `ingest-static` healthy).
+- **Gateway Auth:** Every call through `api-gateway` (`:8080`) requires `X-API-Key: <GATEWAY_API_KEY>` (value from `.env`); only `GET /retrieval-pre/actuator/health` is public. `api-gateway` strips `X-API-Key` before forwarding, and internal service-to-service calls from `retrieval-post` over `edupulse-net` reach `retrieval-pre` directly via Eureka without `X-API-Key`.
 
 ---
 
 ## Numeric & Configuration Targets
 | Parameter | Default | Env Variable |
 |---|---|---|
+| Server Port | `8083` | `SERVER_PORT` |
+| PostgreSQL JDBC URL | `jdbc:postgresql://localhost:5432/edupulse` *(Compose: `pgvector:5432`)* | `SPRING_DATASOURCE_URL` |
+| PostgreSQL Credentials | `postgres` / *(required in Compose)* | `POSTGRES_USER` / `POSTGRES_PASSWORD` |
+| Eureka Registry URI | `http://localhost:8761/eureka/` *(Compose: `eureka-server:8761`)* | `EUREKA_URI` |
+| Google AI Studio API Key | *(required in Compose)* | `LLM_API_KEY` |
+| Chat / Embedding Models | `gemini-3.5-flash-lite` / `gemini-embedding-001` | `LLM_CHAT_MODEL` / `LLM_EMBEDDING_MODEL` |
 | Embedding Dimensions | `1536` | `EMBEDDING_DIMENSIONS` |
 | Multi-Query Variants | `3` | `APP_MULTI_QUERY_VARIANTS` |
 | Multi-Query Timeout | `1500` ms | `APP_MULTI_QUERY_TIMEOUT_MS` |
@@ -47,7 +54,7 @@
 
 ## Endpoints
 
-All paths below are relative to the service; through `api-gateway` (`:8080`) prefix them with `/retrieval-pre`.
+All paths below are relative to the service; through `api-gateway` (`:8080`) prefix them with `/retrieval-pre` and include `X-API-Key: <GATEWAY_API_KEY>` (except `GET /retrieval-pre/actuator/health`).
 
 ### `GET /filters/validate`
 Validates metadata filters sent as URL parameters and returns the parsed `ValidatedFilter`.
@@ -67,6 +74,8 @@ Validates metadata filters sent as URL parameters and returns the parsed `Valida
 
 ```
 GET /retrieval-pre/filters/validate?doc_id=kubectl-quick-reference&page=3,4&logic=OR
+X-API-Key: <GATEWAY_API_KEY>
+
 200 {"logic":"OR","conditions":[{"field":"doc_id","operator":"EQ","values":["kubectl-quick-reference"]},
                                 {"field":"page","operator":"IN","values":["3","4"]}]}
 ```
@@ -82,6 +91,8 @@ Returns the raw and normalized query.
 
 ```
 GET /retrieval-pre/query/normalize?q=Hi, can you please tell me how HPA works?
+X-API-Key: <GATEWAY_API_KEY>
+
 200 {"raw":"Hi, can you please tell me how HPA works?","normalized":"how HPA works"}
 ```
 
@@ -91,8 +102,11 @@ GET /retrieval-pre/query/normalize?q=Hi, can you please tell me how HPA works?
 ### `POST /query/expand`
 Full pre-retrieval pipeline (Tasks 1–4): filters → normalization → acronym expansion → multi-query variants → one pgvector search per query → RRF fusion.
 
-```json
+```http
 POST /retrieval-pre/query/expand
+X-API-Key: <GATEWAY_API_KEY>
+Content-Type: application/json
+
 { "query": "Hi, can you please explain how K8s HPA and RBAC work?",
   "filters": { "doc_id": "kubectl-quick-reference" } }
 ```
@@ -120,8 +134,8 @@ POST /retrieval-pre/query/expand
 - Errors: blank / `> 1000`-char `query` or missing body → `400`; invalid `filters` → `400` (with `validFields`, `validOperators`) before any LLM or vector call; pgvector unavailable → `503`.
 
 Postman:
-- Module collection: `retrieval-pre/postman/retrieval-pre-filters.postman_collection.json` (Tasks 1–2).
-- Unified collection: `postman/edupulse-rag.postman_collection.json`, Folder 2 (Tasks 1–4, including `/query/expand`).
+- Unified collection (recommended through `api-gateway` with `X-API-Key: {{gatewayApiKey}}`): `postman/edupulse-rag.postman_collection.json`, Folder 2 (Tasks 1–4, including `/query/expand`).
+- Legacy module collection (Tasks 1–2, pre-gateway-auth): `retrieval-pre/postman/retrieval-pre-filters.postman_collection.json` (has no `X-API-Key` header — use Folder 2 of the unified collection when `APP_GATEWAY_AUTH_ENABLED=true`, or point `baseUrl` directly at a local `http://localhost:8083` run).
 
 ---
 
