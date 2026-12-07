@@ -113,7 +113,8 @@
     - The log escaping also covers Unicode line/paragraph separators (U+2028/U+2029) and C1 controls such as NEL, which `\p{Cntrl}` missed.
     - The vector calibration score is now exact: `RerankService` computes `fallbackVectorScore`, the best cosine among the first top-K candidates in retrieval (RRF) order, i.e. what the fallback gate compares, also when Cohere succeeded. Copilot suggested using only fallback questions; that would leave no calibration data on runs without fallbacks, so the score itself was made exact instead. Re-run: same gates, in-scope `>= 0.662`, out-of-scope `<= 0.549`.
   - Tests added for the new report fields, the prompt rule, the log escaping and the fallback score; the module suite passes (`mvn test -pl retrieval-post`, 200 tests).
+  - **PR #13 merged:** the Week 3 tuning (`feat/retrieval-post`) was approved by Laurențiu and merged into `main`. Story 4 is complete in `main` (Tasks 1–4).
 - **In Progress:**
-  - PR `feat/retrieval-post` → `main` with the Week 3 tuning, waiting for Laurențiu's review.
+  - None. Next: present the `retrieval-post` part (Part D of `docs/demo-runbook.md`) at the Dec 8 demo.
 - **Blockers:**
   - None.
